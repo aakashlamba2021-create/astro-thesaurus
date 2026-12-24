@@ -11,6 +11,7 @@ import types
 import pytest
 
 import rebound_engine
+from orbital_physics import G_REBOUND
 from rebound_engine import (
     ReboundEngine,
     binary_star_system,
@@ -220,3 +221,79 @@ def test_a_failed_horizons_download_does_not_block_the_next(monkeypatch):
             rebound_engine.add_from_horizons(sim, "Mars", 2451545.0)
     rebound_engine.add_from_horizons(sim, "Mars", 2451545.0)
     assert len(sim.particles) == 1
+
+
+# ── Time step of the fixed-step integrators (P5-11) ───────────
+
+def _hot_jupiter(integrator, e=0.0, **extra):
+    """A 1.5-day orbit with a second planet, so that the integrator has real work to do."""
+    a = 0.0257
+    engine = ReboundEngine()
+    engine.load_scenario({
+        "units": "solar", "integrator": integrator, "t_per_frame": 0.003, "collisions": False, "bodies": [
+            {"name": "Star", "mass": 1.0, "type": "star"},
+            {"name": "b", "mass": 1e-3, "x": a * (1 - e), "vy": math.sqrt(G_REBOUND / a * (1 + e) / (1 - e))},
+            {"name": "c", "mass": 3e-5, "x": -2.2 * a, "vy": -math.sqrt(G_REBOUND / (2.2 * a))}], **extra})
+    return engine
+
+
+@pytest.mark.parametrize("e", [0.0, 0.3, 0.6])
+def test_whfast_is_accurate_for_very_short_orbits(e):
+    fast, exact = _hot_jupiter("whfast", e), _hot_jupiter("ias15", e)
+    for engine in (fast, exact):
+        for _ in range(100):
+            engine.step()                       # 0.3 years, 73 orbits
+    p, q = fast.sim.particles[1], exact.sim.particles[1]
+    assert math.dist((p.x, p.y), (q.x, q.y)) / 0.0257 < 1e-4        # was above 1e-2
+    assert not fast.warnings
+
+
+def test_default_step_is_unchanged_for_ordinary_orbits():
+    engine = ReboundEngine()
+    engine.load_scenario({"units": "solar", "integrator": "whfast", "bodies": [
+        {"name": "Sun", "mass": 1.0}, {"name": "Earth", "mass": 3e-6, "x": 1, "vy": 6.28}]})
+    assert engine.sim.dt == 0.001
+
+
+def test_a_step_given_by_the_scenario_is_kept_and_questioned():
+    coarse, fine = _hot_jupiter("whfast", dt=0.001), _hot_jupiter("whfast", dt=1e-5)
+    assert coarse.sim.dt == 0.001 and "coarse" in coarse.warnings[0]
+    assert fine.sim.dt == 1e-5 and not fine.warnings
+
+
+@pytest.mark.parametrize("vy", [0.0, 0.001, 50.0])
+def test_radial_and_unbound_orbits_get_a_usable_step(vy):
+    engine = ReboundEngine()
+    engine.load_scenario({"units": "solar", "integrator": "whfast", "bodies": [
+        {"name": "Sun", "mass": 1.0}, {"name": "Probe", "mass": 1e-9, "x": 1, "vy": vy}]})
+    assert 1e-7 < engine.sim.dt <= 0.001
+
+
+# ── Drift across an engine burn (P5-16) ───────────────────────
+
+@pytest.mark.parametrize("massless", [True, False])
+def test_a_burn_does_not_hide_earlier_drift(massless):
+    engine = hohmann_transfer("Earth", "Mars")
+    if not massless:                            # total energy and momentum are used instead
+        scenario = engine.initial_scenario
+        scenario["bodies"] = [{**b, "gravity": True, "mass": max(b["mass"], 1e-12)} for b in scenario["bodies"]]
+        scenario["bodies"][3]["x"] += 0.05      # clear of Earth
+        engine.load_scenario(scenario)
+    burn = engine._pending_burns[0]
+    engine._integrate_to(burn["t"] * 0.5)
+    for p in engine.sim.particles:              # stands in for an integration error
+        p.vx, p.vy = p.vx * 1.001, p.vy * 1.001
+    energy, momentum = engine.energy_drift(), engine.angular_momentum_drift()
+    assert energy > 5e-4 and momentum > 5e-4
+    engine._apply_burn(burn)
+    # The relative value may change with the reference, but must not vanish
+    assert engine.energy_drift() > 0.3 * energy
+    assert engine.angular_momentum_drift() > 0.3 * momentum
+
+
+def test_a_burn_itself_is_not_reported_as_drift():
+    engine = hohmann_transfer("Earth", "Mars")
+    for _ in range(310):
+        frame = engine.step()
+    assert not engine._pending_burns
+    assert frame["energy_drift"] < 1e-10 and engine.angular_momentum_drift() < 1e-10

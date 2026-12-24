@@ -31,6 +31,10 @@ log = logging.getLogger(__name__)
 
 DAYS_PER_YEAR = 365.25          # REBOUND's 'yr' is the Julian year
 MAX_STEP_SECONDS = 5.0          # wall-clock budget for one step() call
+FIXED_STEP_INTEGRATORS = ("whfast", "leapfrog", "saba", "mercurius")
+DEFAULT_DT = 0.001              # yr; the largest step used when a scenario gives none
+STEPS_PER_PASSAGE = 100         # steps in the time scale of the fastest orbit
+COARSE_STEPS_PER_PASSAGE = 20   # a scenario's own step gets a warning below this
 _HEARTBEAT_TYPE = ctypes.CFUNCTYPE(None, ctypes.POINTER(rebound.Simulation))
 
 
@@ -64,20 +68,20 @@ def julian_date(moment=None) -> float:
 
 
 def jd_to_iso(jd: float) -> str:
-    """Julian date -> 'YYYY-MM-DD HH:MM' (UTC)."""
+    """Julian date -> 'YYYY-MM-DD HH:MM', in the same time scale."""
     epoch = datetime.datetime(2000, 1, 1, 12)
     return (epoch + datetime.timedelta(days=jd - J2000_JD)).strftime("%Y-%m-%d %H:%M")
+
+
+def tdb_to_iso(jd: float) -> str:
+    """TDB Julian date, as used by Horizons and the engine -> 'YYYY-MM-DD HH:MM' UTC, to the nearest minute."""
+    return jd_to_iso(tdb_to_utc(jd) + 30 / 86400.0)
 
 
 # Without a timeout a stalled connection to NASA would block forever
 rebound.horizons.urlopen = functools.partial(urllib.request.urlopen, timeout=20)
 _horizons_cache = {}
 # One download at a time: redirecting stdout affects the whole process, and two
-def tdb_to_iso(jd: float) -> str:
-    """TDB Julian date, as used by Horizons and the engine -> 'YYYY-MM-DD HH:MM' UTC, to the nearest minute."""
-    return jd_to_iso(tdb_to_utc(jd) + 30 / 86400.0)
-
-
 # overlapping ones can leave it redirected for good
 _horizons_lock = threading.Lock()
 
@@ -470,10 +474,6 @@ class ReboundEngine:
         estimate_sizes = scenario.get("collisions") is True and units == "solar"
         self._configure_collisions(self.sim)
 
-        # Timestep (only for fixed-step integrators)
-        if integrator in ("whfast", "leapfrog", "saba", "mercurius"):
-            self.sim.dt = scenario.get("dt", 0.001)
-
         self.t_per_frame = scenario.get("t_per_frame", 0.01)
         self.scale       = scenario.get("scale", 200.0)
         self.meta        = {
@@ -527,8 +527,51 @@ class ReboundEngine:
             self._collisions_enabled = False
             self.sim.collision = "none"
 
+        self.warnings = []
+        if integrator in FIXED_STEP_INTEGRATORS:
+            self._set_time_step(scenario.get("dt"))
         self._finish_loading(scenario, info)
         return self.get_frame()
+
+    def _fastest_passage(self):
+        """
+        Shortest time scale of any orbit, or None: the time a circular orbit
+        would take at periapsis distance with periapsis speed. For a circular
+        orbit this is the period.
+        """
+        bodies, shortest = self._body_dicts(), None
+        for i, body in enumerate(bodies):
+            hosts = find_host(bodies, i)
+            host = barycentre(bodies, hosts) if hosts else None
+            orbit = relative_orbit(host, body, self.sim.G) if host else None
+            if not orbit or orbit["periapsis"] <= 0:
+                continue
+            q, e = orbit["periapsis"], orbit["e"]
+            passage = 2 * math.pi * math.sqrt(q ** 3 / (orbit["mu"] * (1 + e)))
+            # Near-radial orbits would need an endless number of steps
+            passage = max(passage, orbit["period"] / 200 if orbit["period"] else 0.1 * DEFAULT_DT)
+            shortest = min(passage, shortest or passage)
+        return shortest
+
+    def _set_time_step(self, requested):
+        """
+        Step for the integrators that do not choose their own.
+
+        A step given by the scenario is used as it is, with a warning if it is
+        too coarse for the fastest orbit. Otherwise the step follows that orbit:
+        a fixed 0.001 yr is a quarter of a 1.5-day orbit and gave errors of
+        several percent.
+        """
+        passage = self._fastest_passage()
+        if requested is None:
+            self.sim.dt = min(DEFAULT_DT, passage / STEPS_PER_PASSAGE) if passage else DEFAULT_DT
+            return
+        self.sim.dt = requested
+        if passage and requested > passage / COARSE_STEPS_PER_PASSAGE:
+            self.warnings.append(
+                f"The time step of this scenario ({requested:g}) is coarse for its fastest orbit "
+                f"(about {passage / requested:.1f} steps where that orbit is fastest), so positions may be inaccurate. "
+                f"{passage / STEPS_PER_PASSAGE:.1g} or less is recommended.")
 
     def load_from_horizons(self, body_names: list, integrator="ias15", epoch_jd=None) -> dict:
         """
@@ -545,11 +588,12 @@ class ReboundEngine:
         """
         epoch_jd = round(epoch_jd if epoch_jd is not None else utc_to_tdb(julian_date()), 6)
         self._collisions_enabled = False
+        self.warnings = []
         self.sim = rebound.Simulation()
         self.sim.units = ('AU', 'yr', 'Msun')
         self.sim.integrator = integrator
         if integrator == "whfast":
-            self.sim.dt = 0.001  # 1/1000 yr ≈ 0.365 days
+            self.sim.dt = DEFAULT_DT     # 1/1000 yr ≈ 0.365 days, 1/240 of Mercury's orbit
 
         info = []
         for name in body_names:

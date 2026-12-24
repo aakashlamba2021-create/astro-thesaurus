@@ -33,7 +33,7 @@ _epoch = {"jd": None, "at": 0.0}
 
 def current_epoch():
     """
-    Julian date for "now", kept for an hour so repeated loads reuse the bodies
+    TDB Julian date for "now", kept for an hour so repeated loads reuse the bodies
     already downloaded. The scenario always reports the epoch it really uses.
     """
     with _epoch_lock:
@@ -79,6 +79,7 @@ def load_scenario(scenario, source="builtin"):
         epoch = tdb_to_iso(jd) + " UTC"
     else:
         engine.load_scenario(scenario)
+    notices += engine.warnings
     return engine, {"kind": source, "label": SOURCE_LABELS.get(source, source), "epoch": epoch}, notices
 
 
