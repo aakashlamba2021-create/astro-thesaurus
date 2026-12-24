@@ -1,4 +1,4 @@
-# 🌌 Astro Thesaurus v2.1
+# 🌌 Astro Thesaurus v2.2
 
 **AI-powered orbital dynamics simulator with RAG-enhanced chatbot**
 
@@ -11,12 +11,26 @@ Real-time N-body physics simulations + intelligent Q&A system for orbital mechan
 - 🤖 **RAG-powered chatbot** - 1,236 documents, local LLM, numbered sources for every answer
 - 🎬 **Live simulations** - REBOUND N-body engine, 30 FPS
 - 🎨 **Advanced visualization** - Orbit trails, velocity coloring, steady auto-scaling, 3D view of real x, y, z positions
-- 🌍 **Real NASA data** - JPL Horizons + exoplanet archive
+- 🌍 **Real NASA data** - JPL Horizons + exoplanet archive; minimum and estimated planet masses are marked
+- 📅 **Positions for a date** - The planets on any date from 1600 to 2500, with steps by day, month or year
+- 📈 **Charts and export** - Orbital elements and numerical errors over time; CSV and JSON files
+- ✚ **Custom systems** - Your own bodies, with inclined and eccentric orbits
 - ⚡ **WebSocket streaming** - Real-time bidirectional communication
 
 ---
 
 ## 🚀 Quick Start
+
+Everything runs on your own computer. There is no account, no API key and no paid service.
+
+**1. Get the project** (or use "Download ZIP" on the GitHub page)
+
+```bash
+git clone <address of this repository>
+cd astro-thesaurus
+```
+
+**2. Install and start**
 
 **Windows (PowerShell)**
 
@@ -37,8 +51,7 @@ python websocket_server.py
 
 Then open **http://localhost:8000**.
 
-For written chat answers and free-form scenarios, also install
-[Ollama](https://ollama.com/download) and run `ollama pull llama3.1`.
+**3. Set up a local AI model** (optional). Written chat answers and free-form scenarios need one; see the next section.
 
 **Prerequisites:** Python 3.11+. Everything else is optional:
 
@@ -50,6 +63,35 @@ For written chat answers and free-form scenarios, also install
 | Node.js | Everything; `node server_v2.js` is only an alternative way to serve the pages on port 3000 |
 
 A C compiler is needed only where `rebound` has no prebuilt package (e.g. Linux on ARM).
+
+---
+
+## 🤖 Local AI with Ollama
+
+The AI runs only through [Ollama](https://ollama.com/download) on your computer. The project contains no
+model and no key: you choose, download and run the model yourself. Ollama and its downloadable models cost
+nothing, but each model has its own license.
+
+1. Install Ollama and start it.
+2. Download a model, for example `ollama pull llama3.1` (about 5 GB).
+3. To use another model, set its name before starting the server:
+
+```powershell
+# Windows (PowerShell)
+ollama list                              # the models you have
+$env:ASTRO_MODEL = "qwen2.5-coder:7b"
+.venv\Scripts\python.exe websocket_server.py
+```
+
+```bash
+# Linux / macOS
+ollama list
+ASTRO_MODEL=qwen2.5-coder:7b python websocket_server.py
+```
+
+The status line above the chat box says whether the model was found. Answers depend on the model:
+`qwen2.5-coder:7b` was tested with v2.1, the default `llama3.1` was not. For v2.2 the AI parts were tested
+only with simulated model replies.
 
 ---
 
@@ -109,6 +151,24 @@ The view is centred on the centre of mass and keeps a steady scale. Systems with
 sizes use a logarithmic distance scale; the view says so, and the Scale button switches between
 automatic, true and logarithmic distances.
 
+### Positions for a Date
+The Date button opens a bar with a date, a time in UTC, steps and some notable dates. With "Stay on this date"
+the planets are shown without moving until you press Play. Positions come from NASA JPL Horizons and need
+internet. Without it, approximate positions are used for 1800 to 2050 and labelled so. A date also works in
+the text box: "solar system on 1969-07-20".
+
+### Charts
+The Charts tab shows semi-major axis, eccentricity, inclination and period of each body over time, and the
+numerical error of energy and angular momentum. Hover or tap to read values.
+
+### Export
+CSV has one row per body and time, with units in the column names. JSON has the same data with the settings of
+the simulation. Long runs are thinned out evenly, to at most 3,000 times.
+
+### Custom Systems
+The Custom system button opens an editor for up to 200 bodies: mass, what the body orbits, distance,
+eccentricity, inclination and the other orbit angles. The server computes positions and velocities.
+
 ### Orbit Validation
 Every orbit is classified (circular, elliptical, highly eccentric, parabolic, hyperbolic) relative to
 the body it really orbits. Unusual orbits get a note, not a correction. Only AI-generated bodies that are
@@ -152,6 +212,7 @@ Objects named in a question are also looked up directly in the full dataset file
 - 🏷️ Labels toggle
 - ⚡ Speed (1-16×)
 - ⊙ Elements, ◉ Accuracy, ⇲ Scale, ◆ 3D
+- 🗓 Date, ✚ Custom system, ⇩ CSV, ⇩ JSON
 - 📷 Screenshot, 🔴 Record
 
 **Trail Length:**
@@ -161,7 +222,9 @@ Objects named in a question are also looked up directly in the full dataset file
 
 ## 🔧 Configuration
 
-Set environment variables before starting the server; defaults are in `config.py`.
+Set environment variables before starting the server; defaults are in `config.py`. None of them is a password
+or key. Keep private settings in your own shell or in a `.env` file, which Git ignores; the program does not
+read that file by itself.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -232,10 +295,12 @@ astro-thesaurus/
 ├── websocket_server.py       # Primary FastAPI server
 ├── simulation_service.py     # Request → running engine, data source labels
 ├── chat_service.py           # Chat answers with sources (used by both servers)
-├── api_server.py             # Legacy chat-only API (index_v2.html)
+├── api_server.py             # Chat-only API of the retired page
 ├── config.py                 # Settings and environment variables
 ├── ai_scenario_generator.py  # Built-in, catalogue and AI scenarios
 ├── rebound_engine.py         # Physics wrapper
+├── time_scales.py            # UTC to the time scale of NASA data and back
+├── errors.py                 # Error messages in plain words
 ├── approx_ephemeris.py       # Planet positions when Horizons is unreachable
 ├── scenario_validator.py     # Input checks and orbit classification
 ├── orbital_accuracy.py       # Accuracy metrics
@@ -249,14 +314,15 @@ astro-thesaurus/
 ├── grounding.py              # Compares numbers in answers with the sources
 ├── local_access.py           # Refuses requests for foreign host names
 ├── index_rebound.html        # Primary frontend
-├── index_v2.html             # Legacy frontend; its animation is illustrative, not REBOUND
+├── index_v2.html             # Leads to index_rebound.html; the old page is in archive/
 ├── server_v2.js              # Optional static file server
 ├── chroma_db/                 # Vector database (built locally, gitignored)
 ├── datasets/                  # NASA data
 ├── tests/                     # pytest validation suite — see VALIDATION.md
 ├── benchmarks/                # Reproducible integrator accuracy benchmark
-├── AUDIT.md                   # Findings of the v2.1 review and open decisions
-└── archive/dev-scripts/       # Superseded one-off dev/patch scripts (kept for history)
+├── CHANGELOG.md               # What changed in each version
+├── AUDIT.md                   # Findings of the v2.1 review
+└── archive/                   # The retired page and old development scripts
 ```
 
 ---
@@ -274,6 +340,11 @@ astro-thesaurus/
 ## 📄 License
 
 MIT License
+
+*Status:* these words come from the original project,
+[amanagarwal-28/astrotherasusv2.0](https://github.com/amanagarwal-28/astrotherasusv2.0). Neither the
+version taken from there nor this one contains a LICENSE file, and this version adds no license of its own. Ask the original author
+before you reuse or redistribute the code. Data, libraries and models have their own terms.
 
 ---
 

@@ -33,6 +33,7 @@ Score formula for predictive mode (log-scale, an arbitrary but monotonic scale):
 
 import math
 
+from errors import describe
 from orbital_physics import classify_eccentricity
 
 # ── REFERENCE ORBITAL ELEMENTS ────────────────────────────────
@@ -294,13 +295,13 @@ def predictive_accuracy(engine) -> dict | None:
         return None
 
     import rebound
-    from rebound_engine import DAYS_PER_YEAR, add_from_horizons, jd_to_iso
+    from rebound_engine import DAYS_PER_YEAR, add_from_horizons, tdb_to_iso
 
     AU_TO_KM = 149_597_870.7  # 1 AU in km
 
     t_years   = engine.sim.t
     target_jd = engine._epoch_jd + t_years * DAYS_PER_YEAR
-    target_s  = jd_to_iso(target_jd)
+    target_s  = tdb_to_iso(target_jd)
     metrics   = conservation_metrics(engine)
 
     # Load ground-truth positions from Horizons at the target epoch
@@ -316,7 +317,7 @@ def predictive_accuracy(engine) -> dict | None:
             "t_years": round(t_years, 6),
             "bodies": [], "unmatched": [],
             "mode": "predictive",
-            "error": f"Horizons query failed: {exc}",
+            "error": describe(exc, "The comparison with NASA JPL Horizons failed."),
             "metrics": metrics, "limitations": MODEL_LIMITATIONS,
         }
 

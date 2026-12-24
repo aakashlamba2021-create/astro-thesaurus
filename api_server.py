@@ -1,9 +1,9 @@
 """
-Chat-only API server for index_v2.html, the legacy chat-focused frontend.
+Chat-only API server for archive/index_v2.html, the retired chat-focused page.
 
 The primary backend is websocket_server.py, which serves index_rebound.html,
 answers the same chat questions (both use chat_service.py) and adds the /ws/sim
-simulation stream this file does not have. Kept for index_v2.html only;
+simulation stream this file does not have. Kept for that page only;
 new work should go through websocket_server.py.
 """
 import os

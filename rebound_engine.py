@@ -24,18 +24,25 @@ import urllib.request
 import rebound
 import rebound.horizons
 
-from orbital_physics import G_REBOUND, barycentre, find_host
+from errors import UserError
+from orbital_physics import G_REBOUND, barycentre, find_host, relative_orbit
+from time_scales import J2000_JD, datetime_to_jd, tdb_to_utc, utc_to_tdb
 
 log = logging.getLogger(__name__)
 
-J2000_JD = 2451545.0
+HORIZONS_RETRY_SECONDS = 1.0
 DAYS_PER_YEAR = 365.25          # REBOUND's 'yr' is the Julian year
 MAX_STEP_SECONDS = 5.0          # wall-clock budget for one step() call
+FIXED_STEP_INTEGRATORS = ("whfast", "leapfrog", "saba", "mercurius")
+DEFAULT_DT = 0.001              # yr; the largest step used when a scenario gives none
+STEPS_PER_PASSAGE = 100         # steps in the time scale of the fastest orbit
+COARSE_STEPS_PER_PASSAGE = 20   # a scenario's own step gets a warning below this
 _HEARTBEAT_TYPE = ctypes.CFUNCTYPE(None, ctypes.POINTER(rebound.Simulation))
 
 
 class SimulationStalled(RuntimeError):
     """The integrator could not advance within its time budget."""
+    user_facing = True
 
 
 # Colour and size of known bodies on screen
@@ -55,19 +62,24 @@ BODY_STYLES = {
 
 class HorizonsError(RuntimeError):
     """NASA JPL Horizons could not be reached or did not know the body."""
+    user_facing = True
 
 
 def julian_date(moment=None) -> float:
     """Julian date of a UTC datetime (default: now)."""
     moment = moment or datetime.datetime.now(datetime.timezone.utc)
-    epoch = datetime.datetime(2000, 1, 1, 12, tzinfo=datetime.timezone.utc)
-    return J2000_JD + (moment - epoch).total_seconds() / 86400.0
+    return datetime_to_jd(moment)
 
 
 def jd_to_iso(jd: float) -> str:
-    """Julian date -> 'YYYY-MM-DD HH:MM' (UTC)."""
+    """Julian date -> 'YYYY-MM-DD HH:MM', in the same time scale."""
     epoch = datetime.datetime(2000, 1, 1, 12)
     return (epoch + datetime.timedelta(days=jd - J2000_JD)).strftime("%Y-%m-%d %H:%M")
+
+
+def tdb_to_iso(jd: float) -> str:
+    """TDB Julian date, as used by Horizons and the engine -> 'YYYY-MM-DD HH:MM' UTC, to the nearest minute."""
+    return jd_to_iso(tdb_to_utc(jd) + 30 / 86400.0)
 
 
 # Without a timeout a stalled connection to NASA would block forever
@@ -78,9 +90,14 @@ _horizons_cache = {}
 _horizons_lock = threading.Lock()
 
 
+def _download(sim, name, jd):
+    with contextlib.redirect_stdout(io.StringIO()):       # REBOUND prints progress
+        sim.add(name, date=f"JD{jd:.8f}")
+
+
 def add_from_horizons(sim, name: str, jd: float):
     """
-    Add a body at an EXPLICIT epoch.
+    Add a body at an EXPLICIT epoch. `jd` is a TDB Julian date, as Horizons expects.
 
     Without a date REBOUND uses the moment of the first Horizons call and caches
     it for the life of the process, so a long-running server would keep loading
@@ -95,10 +112,16 @@ def add_from_horizons(sim, name: str, jd: float):
             known = _horizons_cache.get(key)    # perhaps downloaded while waiting
             if known is None:
                 try:
-                    with contextlib.redirect_stdout(io.StringIO()):   # REBOUND prints progress
-                        sim.add(name, date=f"JD{jd:.8f}")
+                    try:
+                        _download(sim, name, jd)
+                    except Exception as exc:      # Horizons answers 503 when it is briefly busy
+                        log.info("Horizons request for %r is repeated: %s", name, exc.__cause__ or exc)
+                        time.sleep(HORIZONS_RETRY_SECONDS)
+                        _download(sim, name, jd)
                 except Exception as exc:
-                    raise HorizonsError(f"NASA JPL Horizons request for {name!r} failed: {exc}") from exc
+                    log.warning("Horizons request for %r failed: %s (%s)", name, exc, exc.__cause__)
+                    raise HorizonsError(f"NASA JPL Horizons did not return a position for {name}. "
+                                        "Check the internet connection, or try again in a minute.") from exc
                 if len(_horizons_cache) >= 500:
                     _horizons_cache.clear()
                 p = sim.particles[-1]
@@ -183,12 +206,13 @@ class ReboundEngine:
         self._initial_elements = []  # Orbital elements at t=0 for drift tracking
         self._horizons_bodies = None  # body names if loaded from Horizons
         self._start_date = None       # ISO date string at load time
-        self._epoch_jd = None         # Julian date of t = 0 (Horizons sims only)
+        self._epoch_jd = None         # TDB Julian date of t = 0 (Horizons sims only)
+        self.warnings = []            # things the user should know about this simulation
         self._initial_state = None    # exact copy of the t=0 simulation
         self._info_by_name = {}       # particle name -> display info
         self._pending_burns = []      # impulsive manoeuvres still to be applied
         self._events = []             # things to report with the next frame
-        self._L0 = 0.0
+        self._L0 = (0.0, 0.0, 0.0)    # total angular momentum at t = 0, plus that of burns
         self.collisions = 0
     
     def snapshot(self):
@@ -266,7 +290,7 @@ class ReboundEngine:
 
     def _record_reference(self):
         self._E0 = self.sim.energy()
-        self._L0 = self._angular_momentum()
+        self._L0 = tuple(self.sim.angular_momentum())
         self._specific0 = self._specific_invariants()
         self._prev_N = self.sim.N
         self._initial_elements = self.get_orbital_elements()
@@ -336,16 +360,17 @@ class ReboundEngine:
 
     def angular_momentum_drift(self):
         """|L - L0| / |L0|, or None if the system has no net angular momentum."""
-        if self.sim is None or not math.isfinite(self._L0):
+        start = math.sqrt(sum(c * c for c in self._L0))
+        if self.sim is None or not math.isfinite(start):
             return None
         if self._specific0:
             return self._specific_drift(1)
         reach = max((math.sqrt(p.x**2 + p.y**2 + p.z**2) *
                      math.sqrt(p.vx**2 + p.vy**2 + p.vz**2) * p.m
                      for p in self.sim.particles), default=0.0)
-        if self._L0 <= 1e-9 * reach or self._L0 == 0:
+        if start <= 1e-9 * reach or start == 0:
             return None
-        return abs(self._angular_momentum() - self._L0) / self._L0
+        return abs(self._angular_momentum() - start) / start
 
     def _integrate_to(self, target, budget=MAX_STEP_SECONDS):
         """Integrate with a wall-clock limit (IAS15 can grind to a halt)."""
@@ -369,7 +394,8 @@ class ReboundEngine:
                 f"The integrator stalled at t = {self.sim.t:.6g}: two bodies are so close that "
                 "the timestep collapsed. Give them more room, or enable collisions.")
         if not all(math.isfinite(c) for p in self.sim.particles for c in (p.x, p.y, p.z)):
-            raise SimulationStalled("The simulation produced non-finite positions and was stopped.")
+            raise SimulationStalled("The calculation broke down (a position became infinite), so it was stopped. "
+                                    "Two bodies probably came too close.")
 
     def _apply_burn(self, burn):
         """Impulsive manoeuvre: match velocity with a target's circular orbit."""
@@ -378,16 +404,25 @@ class ReboundEngine:
             return
         craft = self.sim.particles[names.index(burn["body"])]
         target = self.sim.particles[names.index(burn["match"])]
-        before = self.sim.energy()
+        before, momentum = self.sim.energy(), self.sim.angular_momentum()
+        specific = self._specific_invariants()
         dv = math.sqrt((target.vx - craft.vx)**2 + (target.vy - craft.vy)**2 +
                        (target.vz - craft.vz)**2)
         miss = math.sqrt((target.x - craft.x)**2 + (target.y - craft.y)**2 +
                          (target.z - craft.z)**2)
         craft.vx, craft.vy, craft.vz = target.vx, target.vy, target.vz
-        # A burn adds energy on purpose; move the reference so drift stays meaningful
+        # A burn changes energy and momentum on purpose. Shift the references by
+        # exactly that change, so drift from before the burn is still reported
         self._E0 += self.sim.energy() - before
-        self._L0 = self._angular_momentum()
-        self._specific0 = self._specific_invariants()
+        self._L0 = tuple(ref + new - old for ref, new, old in
+                         zip(self._L0, self.sim.angular_momentum(), momentum))
+        after = self._specific_invariants()
+        if self._specific0 and specific and after:
+            self._specific0 = {
+                name: (ref[0] + after[name][0] - specific[name][0],
+                       ref[1] + after[name][1] - specific[name][1], after[name][2])
+                if name in after and name in specific and after[name] != specific[name] else ref
+                for name, ref in self._specific0.items()}
         self._events.append({
             "type": "burn", "body": burn["body"], "t": round(self.sim.t, 6),
             "delta_v": round(dv, 6), "miss_distance": miss,
@@ -455,10 +490,6 @@ class ReboundEngine:
         estimate_sizes = scenario.get("collisions") is True and units == "solar"
         self._configure_collisions(self.sim)
 
-        # Timestep (only for fixed-step integrators)
-        if integrator in ("whfast", "leapfrog", "saba", "mercurius"):
-            self.sim.dt = scenario.get("dt", 0.001)
-
         self.t_per_frame = scenario.get("t_per_frame", 0.01)
         self.scale       = scenario.get("scale", 200.0)
         self.meta        = {
@@ -512,29 +543,73 @@ class ReboundEngine:
             self._collisions_enabled = False
             self.sim.collision = "none"
 
+        self.warnings = []
+        if integrator in FIXED_STEP_INTEGRATORS:
+            self._set_time_step(scenario.get("dt"))
         self._finish_loading(scenario, info)
         return self.get_frame()
+
+    def _fastest_passage(self):
+        """
+        Shortest time scale of any orbit, or None: the time a circular orbit
+        would take at periapsis distance with periapsis speed. For a circular
+        orbit this is the period.
+        """
+        bodies, shortest = self._body_dicts(), None
+        for i, body in enumerate(bodies):
+            hosts = find_host(bodies, i)
+            host = barycentre(bodies, hosts) if hosts else None
+            orbit = relative_orbit(host, body, self.sim.G) if host else None
+            if not orbit or orbit["periapsis"] <= 0:
+                continue
+            q, e = orbit["periapsis"], orbit["e"]
+            passage = 2 * math.pi * math.sqrt(q ** 3 / (orbit["mu"] * (1 + e)))
+            # Near-radial orbits would need an endless number of steps
+            passage = max(passage, orbit["period"] / 200 if orbit["period"] else 0.1 * DEFAULT_DT)
+            shortest = min(passage, shortest or passage)
+        return shortest
+
+    def _set_time_step(self, requested):
+        """
+        Step for the integrators that do not choose their own.
+
+        A step given by the scenario is used as it is, with a warning if it is
+        too coarse for the fastest orbit. Otherwise the step follows that orbit:
+        a fixed 0.001 yr is a quarter of a 1.5-day orbit and gave errors of
+        several percent.
+        """
+        passage = self._fastest_passage()
+        if requested is None:
+            self.sim.dt = min(DEFAULT_DT, passage / STEPS_PER_PASSAGE) if passage else DEFAULT_DT
+            return
+        self.sim.dt = requested
+        if passage and requested > passage / COARSE_STEPS_PER_PASSAGE:
+            self.warnings.append(
+                f"The time step of this scenario ({requested:g}) is coarse for its fastest orbit "
+                f"(about {passage / requested:.1f} steps where that orbit is fastest), so positions may be inaccurate. "
+                f"{passage / STEPS_PER_PASSAGE:.1g} or less is recommended.")
 
     def load_from_horizons(self, body_names: list, integrator="ias15", epoch_jd=None) -> dict:
         """
         Load real solar system bodies from NASA JPL Horizons via REBOUND's built-in fetcher.
         This gets ACTUAL current positions and velocities!
 
-        epoch_jd: Julian date to load (default: now). Raises HorizonsError when
-        the service cannot be reached.
+        epoch_jd: TDB Julian date to load (default: now). Raises HorizonsError
+        when the service cannot be reached.
 
         Note: Horizons returns the planetary SYSTEM barycentre for most names,
         e.g. "Earth" is the Earth-Moon barycentre with the combined mass.
 
         Example: load_from_horizons(["Sun", "Mercury", "Venus", "Earth", "Mars"])
         """
-        epoch_jd = round(epoch_jd if epoch_jd is not None else julian_date(), 6)
+        epoch_jd = round(epoch_jd if epoch_jd is not None else utc_to_tdb(julian_date()), 6)
         self._collisions_enabled = False
+        self.warnings = []
         self.sim = rebound.Simulation()
         self.sim.units = ('AU', 'yr', 'Msun')
         self.sim.integrator = integrator
         if integrator == "whfast":
-            self.sim.dt = 0.001  # 1/1000 yr ≈ 0.365 days
+            self.sim.dt = DEFAULT_DT     # 1/1000 yr ≈ 0.365 days, 1/240 of Mercury's orbit
 
         info = []
         for name in body_names:
@@ -554,7 +629,7 @@ class ReboundEngine:
 
         self._horizons_bodies = list(body_names)
         self._epoch_jd = epoch_jd
-        self._start_date = jd_to_iso(epoch_jd)[:10]
+        self._start_date = tdb_to_iso(epoch_jd)[:10]
 
         self._finish_loading({"use_horizons": body_names, "integrator": integrator}, info)
         return self.get_frame()
@@ -628,6 +703,12 @@ class ReboundEngine:
             frame["events"], self._events = self._events, []
         return frame
 
+    def get_sample(self) -> dict:
+        """What the charts and the data export need besides the frame itself."""
+        drift = self.angular_momentum_drift()
+        return {"momentum_drift": None if drift is None else _sig(drift, 4),
+                "elements": self.get_orbital_elements()}
+
     def _body_dicts(self):
         return [{"mass": p.m, "x": p.x, "y": p.y, "z": p.z,
                  "vx": p.vx, "vy": p.vy, "vz": p.vz} for p in self.sim.particles]
@@ -677,8 +758,9 @@ class ReboundEngine:
                 if not all(math.isfinite(v) for v in values.values() if v is not None):
                     raise ValueError("orbit is undefined")
                 elements.append({"name": name, **values, "primary": primary_name})
-            except Exception as e:
-                elements.append({"name": name, "primary": primary_name, "error": str(e)})
+            except Exception:
+                elements.append({"name": name, "primary": primary_name,
+                                 "error": "No orbit can be calculated for this body right now"})
 
         return elements
 
@@ -763,7 +845,7 @@ def binary_star_system(mass1=1.0, mass2=1.0, separation=2.0, eccentricity=0.0):
     periastron, separation * (1 - eccentricity) apart, where they move fastest.
     """
     if not 0 <= eccentricity < 1:
-        raise ValueError("eccentricity must be in [0, 1) for a bound binary")
+        raise UserError("eccentricity must be in [0, 1) for a bound binary")
     G = G_REBOUND  # AU^3/yr^2/Msun
     total = mass1 + mass2
     r = separation * (1 - eccentricity)
@@ -881,7 +963,7 @@ def orbital_resonance_scenario(resonance="2:1", primary_mass=1.0, a1=1.0):
     except Exception:
         p, q = 2.0, 1.0
     if p <= 0 or q <= 0 or p == q:
-        raise ValueError(f"{resonance} is not a usable resonance; try 2:1 or 3:2")
+        raise UserError(f"{resonance} is not a usable resonance; try 2:1 or 3:2")
     if p < q:
         p, q = q, p      # the outer planet always has the longer period
 
@@ -935,9 +1017,9 @@ def hohmann_transfer(from_body="Earth", to_body="Mars"):
     the spacecraft after half a transfer orbit.
     """
     if from_body not in HOHMANN_PLANETS or to_body not in HOHMANN_PLANETS:
-        raise ValueError(f"Unknown planet in transfer {from_body} -> {to_body}")
+        raise UserError(f"Unknown planet in transfer {from_body} -> {to_body}")
     if from_body == to_body:
-        raise ValueError("A transfer needs two different planets")
+        raise UserError("A transfer needs two different planets")
     p1, p2 = HOHMANN_PLANETS[from_body], HOHMANN_PLANETS[to_body]
     r1, r2 = p1["a"], p2["a"]
 

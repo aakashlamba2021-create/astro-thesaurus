@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   pull_request:
     branches: [main]
 
@@ -42,6 +42,7 @@ jobs:
               'rebound_engine', 'scenario_validator', 'visualizer',
               'websocket_server', 'orbital_accuracy', 'api_server', 'chat_service',
               'ai_scenario_generator', 'simulation_service', 'rebuild_balanced',
+              'errors', 'time_scales',
           ]
           for m in mods:
               importlib.import_module(m)

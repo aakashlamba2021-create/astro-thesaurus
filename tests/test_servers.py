@@ -71,6 +71,11 @@ def test_page_and_examples(client):
     assert len(client.get("/api/examples").json()["examples"]) >= 10
 
 
+def test_the_retired_page_redirects_to_the_current_one(client):
+    assert client.get("/index_v2.html", follow_redirects=False).headers["location"] == "/"
+    assert client.get("/index_v2.html").text == client.get("/index_rebound.html").text == client.get("/").text
+
+
 def test_health_works_with_nothing_else_running(client):
     r = client.get("/api/health")
     h = r.json()
@@ -516,6 +521,7 @@ def raw_get(port, path):
 def test_static_server_serves_the_pages(static_server):
     for path in ("/", "/?x=1", "/index_rebound.html", "/index_v2.html"):
         assert raw_get(static_server, path) == 200
+    assert raw_get(static_server, "/archive/index_v2.html") == 404
 
 
 @pytest.mark.parametrize("path", ["/../README.md", "/%2e%2e/README.md", "/..%5cREADME.md", "/.git/config",

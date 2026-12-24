@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-command environment setup for Astro Thesaurus v2.1 (Linux / macOS).
+# One-command environment setup for Astro Thesaurus v2.2 (Linux / macOS).
 # Creates a Python venv, installs pinned dependencies, and checks for the
 # non-pip prerequisites (Ollama, optionally Node.js and a C compiler).
 set -euo pipefail

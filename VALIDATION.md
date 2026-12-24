@@ -13,6 +13,8 @@ the "Results" subsections are generated artifacts, not hand-typed numbers.
 | N-body integration | Energy/momentum conservation of the REBOUND wrapper across integrators | [`rebound_engine.py`](rebound_engine.py) | [`tests/test_rebound_engine.py`](tests/test_rebound_engine.py) |
 | Scenario correctness | Built-in scenarios behave as described: figure-8 closes on itself, eccentric binaries keep their eccentricity, Lagrange points, Hohmann arrival, reset | [`rebound_engine.py`](rebound_engine.py), [`scenario_validator.py`](scenario_validator.py), [`ai_scenario_generator.py`](ai_scenario_generator.py) | [`tests/test_scenario_correctness.py`](tests/test_scenario_correctness.py), [`tests/test_scenario_validator.py`](tests/test_scenario_validator.py), [`tests/test_ai_scenarios.py`](tests/test_ai_scenarios.py) |
 | Application | REST, WebSocket lifecycle, retrieval, citations, static server, page scripts; model replies are simulated | servers, `chat_service.py`, pages | [`tests/test_servers.py`](tests/test_servers.py), [`tests/test_rag_and_chat.py`](tests/test_rag_and_chat.py), [`tests/test_frontend.py`](tests/test_frontend.py) |
+| Time scales | UTC to TDB: known leap seconds, no gap at the start of the table, round trips; Mercury from Horizons at the two readings of one date | [`time_scales.py`](time_scales.py) | [`tests/test_time_scales.py`](tests/test_time_scales.py) |
+| Dates and custom orbits | Allowed range, sources by date, orbits built from all six elements and measured again | [`simulation_service.py`](simulation_service.py), [`ai_scenario_generator.py`](ai_scenario_generator.py) | [`tests/test_dates_and_custom_orbits.py`](tests/test_dates_and_custom_orbits.py) |
 | Ground-truth ephemeris | Simulated positions vs live NASA JPL Horizons data | [`orbital_accuracy.py`](orbital_accuracy.py) | [`tests/test_orbital_accuracy.py`](tests/test_orbital_accuracy.py) |
 
 Run everything offline (no network, about half a minute):
@@ -24,7 +26,7 @@ Run the Horizons-dependent ground-truth tests (needs internet, about a minute):
 pytest -m network
 ```
 CI (`.github/workflows/ci.yml`) runs the offline suite as a required gate on
-every push, and the network suite as best-effort (Horizons access from CI
+every push to `main` or a `release/` branch, and the network suite as best-effort (Horizons access from CI
 runners can be rate-limited). CI is configured for Linux (Python 3.11, 3.13) and
 Windows (3.13). Two frontend and server test groups need Node.js and are reported
 as skipped without it.
@@ -60,6 +62,15 @@ Julian date, which is also the scenario's t = 0. Before v2.1 the two could
 differ by up to a day, which alone produced errors of millions of kilometres
 in a comparison that was meant to test the physics.
 
+Until v2.2 that date was calculated in UTC, but Horizons reads it as TDB. Positions were therefore those of 69 s
+earlier than stated, up to about 4,000 km for Mercury. The comparison below did not show it, because both of its
+dates were shifted alike.
+
+**Time step.** `whfast` and `leapfrog` use a fixed step. Until v2.2 it was 0.001 yr for every scenario, which is
+about a quarter of a 1.5-day orbit. The step is now 1/100 of the fastest passage at closest approach, at
+most 0.001 yr. In the regression test the position error on such an orbit fell from over 1% of the orbit's size to below
+0.01%. `ias15`, which all built-in scenarios use, chooses its own step and was not affected.
+
 ### Reading the accuracy report
 
 `compute_accuracy()` returns separate `metrics`, each with a unit and a
@@ -80,7 +91,8 @@ shown in the interface: one percentage cannot represent these four questions.
 ### Position against NASA JPL Horizons
 
 One run on 2026-12-24: nine bodies loaded from Horizons, integrated for 3 years
-with `ias15`, compared with a new Horizons query for the final date.
+with `ias15`, compared with a new Horizons query for the final date. Repeated with v2.2 the same day, every
+value stayed within 2 km.
 
 | Body | Error (km) | | Body | Error (km) |
 |---|---|---|---|---|

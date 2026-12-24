@@ -13,3 +13,14 @@ __pycache__/
 # Ignore OS files
 .DS_Store
 Thumbs.db
+
+# Private settings and keys never belong in the repository
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Test and editor leftovers
+.pytest_cache/
+node_modules/

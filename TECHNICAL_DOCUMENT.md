@@ -1,6 +1,6 @@
-# Astro Thesaurus v2.1 — Technical Document
+# Astro Thesaurus v2.2 — Technical Document
 
-**Document Version:** 2.1  
+**Document Version:** 2.2  
 **Date:** December 24, 2026  
 **Project:** AI-Powered Orbital Dynamics Simulator with RAG-Enhanced Chatbot
 
@@ -26,7 +26,7 @@
 
 ## 1. System Overview
 
-Astro Thesaurus v2.1 is a real-time orbital mechanics platform combining:
+Astro Thesaurus v2.2 is a real-time orbital mechanics platform combining:
 
 - **N-body physics simulation** using the REBOUND integrator, streamed at 30 FPS over WebSocket
 - **RAG (Retrieval-Augmented Generation) chatbot** backed by ChromaDB and a local model via Ollama (Llama 3.1 by default), with numbered sources
@@ -40,7 +40,7 @@ The system runs locally and needs no API keys. All AI inference runs through the
 ## 2. Architecture
 
 ```
-                    BROWSER  index_rebound.html  (index_v2.html: legacy)
+                    BROWSER  index_rebound.html
                        │ HTTP + WebSocket :8000
                        ▼
         websocket_server.py   /  /ws/sim  /api/*      (blocking work runs in threads)
@@ -71,7 +71,7 @@ The system runs locally and needs no API keys. All AI inference runs through the
 |------|---------|----------|
 | 3000 | `server_v2.js` – optional static file server | HTTP |
 | 8000 | `websocket_server.py` – simulation & chat API (primary; serves `index_rebound.html`) | HTTP + WebSocket |
-| 8001 | `api_server.py` – chat-only API (legacy; used by `index_v2.html`, which it does not serve itself) | HTTP |
+| 8001 | `api_server.py` – chat-only API (legacy; used only by the retired `archive/index_v2.html`) | HTTP |
 | 11434 | Ollama – local LLM inference | HTTP |
 
 The three project servers listen on 127.0.0.1 unless `ASTRO_HOST` says otherwise.
@@ -90,10 +90,23 @@ Scenarios are prepared in a pool of 8 threads of their own, so waiting for the l
 stop running simulations. A connection occupies at most two of them, and of further starts only the newest is
 kept. At most 16 slow REST calls run at once.
 
+At most 32 messages per connection wait for an answer; then the server stops reading until there is room.
+Messages above 200,000 characters are refused.
+
+### `errors.py`
+`describe(exception, fallback)` turns an exception into a sentence for the user. Texts written for users are
+passed on, Python's own messages are replaced by the fallback and logged on the server.
+
+### `time_scales.py`
+Dates are entered in UTC, while Horizons reads Julian dates as TDB. The difference is 69.184 s since 2017.
+`utc_to_tdb()` and `tdb_to_utc()` use the leap-second table from 1972 and a polynomial for ΔT (Espenak and
+Meeus) before that, when dates are read as Universal Time. The engine keeps its epoch in TDB.
+
 ### `simulation_service.py`
-`prepare(prompt, custom_bodies)` turns a request into a loaded engine and a `data_source` label. If Horizons
+`prepare(prompt, custom_bodies, date)` turns a request into a loaded engine and a `data_source` label. If Horizons
 cannot be reached, planets come from `approx_ephemeris.py` and are labelled `approximate`. Downloaded
-positions are reused for one hour; the reported epoch is always the one used.
+positions are reused for one hour; the reported epoch is always the one used. `date` is an ISO date or time in
+UTC, 1600 to 2500. The approximate positions cover 1800 to 2050 only; other dates give an error without Horizons.
 
 ### `chat_service.py`
 `answer(message)` for both servers. See section 6.
@@ -104,6 +117,10 @@ Wraps the REBOUND C library through its Python bindings. Provides:
 - `step(n)` — advances by `n × t_per_frame` and returns a frame dict
 - `reset()` — restores an exact copy of the initial state (no network needed)
 - `snapshot()` — independent copy for reading in another thread
+- Time step: 1/100 of the fastest passage at closest approach, at most 0.001 yr. It matters for the fixed-step
+  integrators (`whfast`, `leapfrog`). A `dt` given in a scenario is kept, with a warning if it is longer than that
+- `get_sample()` — elements and angular momentum error for charts and export
+- After a burn, the drift references shift by the change the burn makes, so a burn is not counted as an error
 - `energy_drift()`, `angular_momentum_drift()` — relative errors, or `None` where the measure has no meaning
 - Merging collisions, impulsive burns, and a 5-second limit per step (`SimulationStalled`)
 - Builders: solar system, figure-8, binary, Lagrange points L1–L5, resonance, Hohmann transfer
@@ -191,9 +208,9 @@ Compares each number and unit in a written answer with the retrieved data. Corre
 
 ### `api_server.py`
 Legacy chat-only FastAPI server (port 8001), predating `websocket_server.py`.
-Serves `/api/chat` for `index_v2.html` only, through the same `chat_service.py` — no simulation streaming. New
+Serves `/api/chat` for `archive/index_v2.html` only, through the same `chat_service.py` — no simulation streaming. New
 work should go through `websocket_server.py`; this file is kept solely for
-`index_v2.html` backward compatibility.
+that retired page.
 
 ---
 
@@ -384,6 +401,8 @@ Flybys, collisions and free fall use explicit `x, y, vx, vy`.
     "energy_drift": 3.2e-10,          // |E - E₀| / |E₀|, or null if not meaningful
     "collision": false,               // bodies merged since the last frame
     "events": [],                     // optional, e.g. burns, each with a "message"
+    "sample": {                       // optional, about 10 times a second, for charts and export
+      "momentum_drift": 1.1e-15, "elements": [] },
     "bodies": [
       { "name": "Sun",  "x": 0.0, "y": 0.0, "z": 0.0, "vx": 0.0, "vy": 0.0, "vz": 0.0, "speed": 0.0,
         "mass": 1.0, "color": "#fff200", "radius": 15, "type": "star" }
@@ -405,7 +424,7 @@ Energy drift is an integration quality indicator. It says nothing about agreemen
 
 | Action | Required fields | Description |
 |--------|-----------------|-------------|
-| `start` | `prompt`; optional `fps` (1–60), `steps_per_frame` (1–100), `custom_bodies` | Begin or replace the simulation |
+| `start` | `prompt`; optional `fps` (1–60), `steps_per_frame` (1–100), `custom_bodies`, `date` (UTC, e.g. `1969-07-20T20:17`), `paused` | Begin or replace the simulation |
 | `pause` | — | Halt frame streaming |
 | `resume` | — | Continue streaming |
 | `reset` | — | Return to t = 0, paused; speed is kept |
@@ -417,6 +436,13 @@ Energy drift is an integration quality indicator. It says nothing about agreemen
 Example:
 ```json
 { "action": "start", "prompt": "hot Jupiter system", "fps": 30 }
+```
+
+A custom body has `name`, `mass` and either a position and velocity or an `orbit`. Angles are in degrees and
+refer to the ecliptic; all but `around` and `a` are optional:
+```json
+{ "name": "Tilted giant", "mass": 0.00095, "orbit": { "around": "Star", "a": 3, "e": 0.2,
+  "inclination_deg": 35, "node_deg": 60, "periapsis_deg": 90, "anomaly_deg": 0 } }
 ```
 
 ### Server → Client Message Types
@@ -443,7 +469,20 @@ foreign host names (`ASTRO_ALLOWED_HOSTS`).
 | File | Purpose |
 |------|---------|
 | `index_rebound.html` | Primary UI — simulation canvas + chat (default served at `/`) |
-| `index_v2.html` | Alternative chat-focused layout. Its animations run a simplified gravity loop in the browser with arbitrary units, not REBOUND |
+| `index_v2.html` | Leads to the primary UI |
+| `archive/index_v2.html` | The retired chat-focused page. Its animations run a simplified gravity loop in the browser with arbitrary units, not REBOUND |
+
+### History, charts and export
+
+The page keeps the frames that carry a `sample` (at most 3,000 times; when full, every second one is dropped).
+Functions that prepare data are separate from those that draw:
+
+| Data | Drawing and controls |
+|---|---|
+| `recordHistory`, `chartBodies`, `elementSeries`, `errorSeries` | `drawCharts`, `drawChart`, `chartLegend` |
+| `historyToCsv`, `historyToJson` | `exportHistory` |
+| `shiftDate`, `chosenDate` | `showDate`, `initDateBar` |
+| `customBodies` | `renderEditor`, `startCustom` |
 
 ### Design System
 
@@ -542,7 +581,11 @@ Loads the solar system from Horizons, integrates 0–1000 years, returns the acc
 
 ### `GET /api/horizons`, `GET /api/examples`
 
-Current solar system as a scenario; example prompts.
+Solar system as a scenario, now or for `?date=1969-07-20T20:17` (UTC); example prompts.
+
+### Errors
+
+Every error answer has `error` with a sentence for the user. Invalid input gives 422, with the fields in `detail`.
 
 ---
 
@@ -620,6 +663,7 @@ collection without a full rebuild. `python add_concept.py id "text"` adds a note
 | File | Format | Contents |
 |------|--------|----------|
 | `datasets/exoplanets.csv` | NASA CSV | 6,107 confirmed exoplanets (pl_name, pl_orbsmax, pl_orbeccen, pl_bmassj, hostname) |
+| `datasets/exoplanet_mass_types.csv` | CSV | For each listed mass: measured, minimum (M sin i), upper limit, estimated from the radius, or unknown because the archive has since changed the value. Made by `datasets/download_mass_types.py` |
 | `datasets/asteroids.json` | JSON object | 1,000 asteroids from the JPL Small-Body Database, as `fields` and rows in `data` |
 | `datasets/trojan.json` | JSON object | 1,000 Jupiter Trojans, same source and layout |
 | `datasets/comet.json` | JSON object | 500 comets, same source and layout |

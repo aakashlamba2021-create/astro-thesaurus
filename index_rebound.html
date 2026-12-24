@@ -1470,6 +1470,208 @@
       flex-shrink: 0;
     }
 
+    /* ====== DATE BAR, EDITOR AND CHARTS ====== */
+    [hidden] {
+      display: none !important;
+    }
+
+    .tool-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+
+    .field {
+      padding: 6px 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      color: var(--text);
+      color-scheme: dark;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+    }
+
+    .field:focus {
+      border-color: var(--accent);
+    }
+
+    .check {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      color: var(--text-dim);
+      cursor: pointer;
+    }
+
+    .check input {
+      accent-color: var(--accent);
+    }
+
+    #editor-panel {
+      position: absolute;
+      inset: 0 0 0 auto;
+      z-index: 30;
+      width: min(560px, 100%);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px 16px;
+      overflow-y: auto;
+      background: var(--surface-2);
+      border-left: 1px solid var(--border-strong);
+    }
+
+    .ed-head,
+    .ed-foot {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .ed-title {
+      flex: 1;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--bright);
+    }
+
+    .ed-help {
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--text-dim);
+    }
+
+    .ed-body {
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      background: var(--surface);
+    }
+
+    .ed-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+      gap: 8px;
+    }
+
+    .ed-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 10.5px;
+      color: var(--text-dim);
+    }
+
+    .ed-cell .field {
+      width: 100%;
+      min-width: 0;
+    }
+
+    .ed-body .btn {
+      margin-top: 8px;
+    }
+
+    #editor-bodies {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    #editor-error:empty {
+      display: none;
+    }
+
+    #editor-error {
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--red);
+    }
+
+    #charts-wrap {
+      flex: 1;
+      min-height: 0;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px 16px;
+      overflow-y: auto;
+      background: var(--bg);
+    }
+
+    .chart-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .chart-box {
+      flex: 1 0 210px;
+      min-height: 210px;
+      display: flex;
+      flex-direction: column;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      background: var(--surface);
+    }
+
+    .chart-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .chart-note {
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    .chart-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 3px 14px;
+      margin: 5px 0;
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    .chart-legend b {
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 500;
+      color: var(--bright);
+    }
+
+    .chart-key {
+      display: inline-block;
+      width: 14px;
+      height: 2px;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    .chart-canvas-box {
+      position: relative;
+      flex: 1;
+      min-height: 120px;
+    }
+
+    .chart-canvas-box canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
     /* ====== ACCESSIBILITY ====== */
     :focus-visible {
       outline: 2px solid var(--accent);
@@ -1549,11 +1751,13 @@
         border-top: 1px solid var(--border);
       }
 
-      #sim-opts {
+      #sim-opts,
+      .tool-row {
         flex-wrap: nowrap;
         overflow-x: auto;
       }
 
+      .tool-row>*,
       #sim-opts>* {
         flex-shrink: 0;
       }
@@ -1570,7 +1774,8 @@
 
       /* 16px keeps phones from zooming into the field */
       #sim-input,
-      #chat-in {
+      #chat-in,
+      .field {
         font-size: 16px;
       }
 
@@ -1630,6 +1835,9 @@
           <button class="vtab gold-tab" id="vt-plot" onclick="setView('plot')">
             ◈ ORBITAL PLOT
           </button>
+          <button class="vtab" id="vt-charts" onclick="setView('charts')">
+            ∿ CHARTS
+          </button>
         </div>
         <div class="sec-hdr-sp"></div>
         <div id="energy-badge" class="sec-hdr-badge"
@@ -1651,8 +1859,12 @@
         <div class="opts-sep"></div>
         <button class="btn-nasa" id="btn-nasa"
           title="Load today&#39;s real planetary positions from NASA JPL Horizons">🛰 NASA Live</button>
+        <button class="btn" id="btn-date" aria-expanded="false" aria-controls="date-bar" title="Planet positions for any date from 1600 to 2500">🗓 Date</button>
+        <button class="btn" id="btn-editor" aria-expanded="false" aria-controls="editor-panel" title="Build your own system">✚ Custom system</button>
         <button class="btn-screenshot" id="btn-screenshot" title="Save canvas as PNG">📷 Screenshot</button>
         <button class="btn-record" id="btn-record" title="Record simulation as WebM video">🔴 Record</button>
+        <button class="btn" id="btn-export-csv" title="Positions, speeds and orbital elements over time, for a spreadsheet">⇩ CSV</button>
+        <button class="btn" id="btn-export-json" title="The same data with units, sources and notes, for programs">⇩ JSON</button>
         <div class="opts-sep"></div>
         <div class="sl-inline">
           <span class="sl-lbl-s">Speed</span>
@@ -1664,6 +1876,32 @@
           <input type="range" id="trl-sl" aria-label="Trail length" min="1" max="10" value="4">
           <span class="sl-val" id="trl-v">Med</span>
         </div>
+      </div>
+
+      <!-- Positions for a date -->
+      <div class="tool-row" id="date-bar" hidden>
+        <button class="btn" id="date-prev" title="Go back by one step" aria-label="Go back by one step">◀</button>
+        <input class="field" type="date" id="date-day" min="1600-01-01" max="2500-12-31" aria-label="Date">
+        <button class="btn" id="date-next" title="Go forward by one step" aria-label="Go forward by one step">▶</button>
+        <select class="field" id="date-step" aria-label="Step of the arrows">
+          <option value="1 day">1 day</option>
+          <option value="1 month" selected>1 month</option>
+          <option value="1 year">1 year</option>
+          <option value="10 year">10 years</option>
+        </select>
+        <input class="field" type="time" id="date-time" aria-label="Time, UTC">
+        <span class="sl-lbl-s">UTC</span>
+        <div class="opts-sep"></div>
+        <select class="field" id="date-scope" aria-label="Planets to show">
+          <option value="solar system">All planets</option>
+          <option value="inner planets">Inner planets</option>
+        </select>
+        <label class="check"><input type="checkbox" id="date-paused" checked> Stay on this date</label>
+        <button class="btn on" id="date-show">Show positions</button>
+        <button class="btn" id="date-now">Now</button>
+        <select class="field" id="date-event" aria-label="Notable dates">
+          <option value="">Notable dates…</option>
+        </select>
       </div>
 
       <!-- Status bar — z-index:10, high contrast, no opacity tricks -->
@@ -1696,6 +1934,21 @@
           <div id="hud-desc"></div>
         </div>
         <div id="body-tooltip"></div>
+        <div id="editor-panel" role="dialog" aria-labelledby="editor-title" hidden>
+          <div class="ed-head">
+            <div class="ed-title" id="editor-title">Custom system</div>
+            <button class="btn" id="editor-close" aria-label="Close the editor">✕</button>
+          </div>
+          <div class="ed-help">One body is the centre and orbits nothing. Every other body orbits it, another body, or the common centre of the bodies above it. Tilted orbits are easiest to see in the 3D view.</div>
+          <label class="ed-cell">Name of the system<input class="field" id="editor-name" type="text" maxlength="80" value="My system"></label>
+          <div class="ed-head" id="editor-list-head">
+            <button class="btn" id="editor-add">✚ Add a body</button>
+            <button class="btn" id="editor-reset">Restore the example</button>
+          </div>
+          <div id="editor-error" role="alert"></div>
+          <div class="ed-foot"><button class="btn on" id="editor-start">▶ Start simulation</button></div>
+          <div id="editor-bodies"></div>
+        </div>
         <div id="energy-graph-wrap">
           <div class="eg-title">ENERGY DRIFT</div>
           <canvas id="energy-canvas" width="180" height="50"></canvas>
@@ -1706,6 +1959,35 @@
           <div class="es-title">Live Simulation</div>
           <div class="es-divider"></div>
           <div class="es-txt">Type any gravitational system above<br>REBOUND simulates it live in real-time</div>
+        </div>
+      </div>
+
+      <!-- Charts view -->
+      <div id="charts-wrap">
+        <div class="chart-controls">
+          <select class="field" id="chart-quantity" aria-label="Orbital element to show">
+            <option value="a_change">Semi-major axis, change in %</option>
+            <option value="a">Semi-major axis</option>
+            <option value="e">Eccentricity</option>
+            <option value="inc">Inclination</option>
+            <option value="P_change">Orbital period, change in %</option>
+            <option value="P">Orbital period</option>
+          </select>
+          <select class="field" id="chart-body" aria-label="Body to show"></select>
+          <span class="chart-note" id="chart-time"></span>
+        </div>
+        <div class="chart-note" id="charts-empty">Start a simulation to see how its orbits and its numerical error develop.</div>
+        <div class="chart-box" id="chart-element-box" hidden>
+          <div class="chart-title" id="chart-element-title"></div>
+          <div class="chart-note" id="chart-element-note"></div>
+          <div class="chart-legend" id="chart-element-legend"></div>
+          <div class="chart-canvas-box"><canvas id="chart-element" role="img" aria-label="Orbital element over time"></canvas></div>
+        </div>
+        <div class="chart-box" id="chart-error-box" hidden>
+          <div class="chart-title">Relative numerical error</div>
+          <div class="chart-note">How well the calculation conserves energy and angular momentum. Not a comparison with the real sky.</div>
+          <div class="chart-legend" id="chart-error-legend"></div>
+          <div class="chart-canvas-box"><canvas id="chart-error" role="img" aria-label="Energy and angular momentum error over time"></canvas></div>
         </div>
       </div>
 
@@ -1756,9 +2038,6 @@
       </div>
 
     </div><!-- #right -->
-
-    <!-- CUSTOM SCENARIO EDITOR PANEL -->
-
 
   </div><!-- .app -->
 
@@ -1853,14 +2132,17 @@
       currentView = v;
       document.getElementById('vt-sim').className = v === 'sim' ? 'vtab active' : 'vtab';
       document.getElementById('vt-plot').className = v === 'plot' ? 'vtab gold-tab active' : 'vtab gold-tab';
+      document.getElementById('vt-charts').className = v === 'charts' ? 'vtab active' : 'vtab';
+      document.getElementById('charts-wrap').style.display = v === 'charts' ? 'flex' : 'none';
       document.getElementById('canvas-wrap').style.display = v === 'sim' ? 'block' : 'none';
       document.getElementById('plot-wrap').style.display = v === 'plot' ? 'flex' : 'none';
       if (v === 'sim') resizeCanvas();
+      if (v === 'charts') drawCharts();
       var hdr = document.getElementById('view-hdr');
       hdr.className = v === 'plot' ? 'sec-hdr gold' : 'sec-hdr';
       // update status text only when no sim is running
       if (!simState.scenarioName) {
-        var txt = v === 'plot'
+        var txt = v === 'charts' ? 'Ready - Start a simulation to fill the charts' : v === 'plot'
           ? 'Ready - Ask the AI assistant to generate an orbital plot'
           : 'Ready - Enter a simulation prompt above or ask the AI assistant';
         document.getElementById('status-txt').textContent = txt;
@@ -1897,7 +2179,8 @@
       setPlaying(false); setChecking(false);
       simState.lastFrame = null; simState.currentBodies = [];
       simState.scenarioName = ''; simState.epoch = null;
-      resetView();
+      resetView(); clearHistory(null);
+      if (currentView === 'charts') drawCharts();
       if (mode3D) sync3DBodies([]);
       else redraw();
       [['hs-sc', '—'], ['hs-bd', '0'], ['hs-t', '0.000'], ['hud-sc', 'Awaiting simulation'], ['hud-info', 'Enter a prompt above'],
@@ -1975,6 +2258,10 @@
       simState.epoch = src.epoch || null;
       simState.lastFrame = null;
       resetView();
+      clearHistory({
+        name: simState.scenarioName, description: d.description || '', source: src.label || msg.source || '', epoch: simState.epoch,
+        units: simState.units, integrator: d.integrator || '', notices: d.notices || [],
+      });
       setLoading(false);
       set('hs-sc', simState.scenarioName.slice(0, 12).toUpperCase());
       set('hs-bd', d.N || '?');
@@ -1986,8 +2273,10 @@
       set('hud-desc', d.description || '');
       set('watermark', simState.scenarioName.toUpperCase());
       document.getElementById('empty-state').style.display = 'none';
-      setStatus('ok', 'Running: ' + d.name + (msg.source === 'ai' ? ' (AI-generated)' : ''));
-      setView('sim'); setPlaying(true);
+      setStatus('ok', (d.paused ? 'Showing: ' : 'Running: ') + d.name + (d.paused && src.epoch ? ', ' + src.epoch + '. Press Play to run it' : '') +
+        (msg.source === 'ai' ? ' (AI-generated)' : ''));
+      if (currentView !== 'charts') setView('sim');
+      setPlaying(!d.paused);
       addMsg('sys', (msg.source === 'ai' ? '⚡ AI: ' : '✓ ') + d.name + ' — ' + d.N + ' bodies, ' + (d.integrator || '').toUpperCase(), null);
       addNote('Data: ' + (src.label || msg.source || 'unknown') + (src.epoch ? ', ' + src.epoch : ''), d.notices || []);
     }
@@ -2058,9 +2347,10 @@
       document.getElementById('hs-t').textContent = (data.t || 0).toFixed(3);
       document.getElementById('hs-bd').textContent = data.N;
       if (simState.epoch) {
-        var ms = Date.parse(simState.epoch.replace(' UTC', 'Z').replace(' ', 'T')) + data.t * 365.25 * 864e5;
-        document.getElementById('hud-date').textContent = isNaN(new Date(ms)) ? '' : 'DATE: ' + new Date(ms).toISOString().slice(0, 10);
+        var date = simDate(simState.epoch, data.t || 0);
+        document.getElementById('hud-date').textContent = date ? 'DATE: ' + date.toISOString().slice(0, 10) : '';
       }
+      recordHistory(data);
       var dE = data.energy_drift, eb = document.getElementById('energy-badge');
       if (typeof dE === 'number') {
         eb.textContent = 'ΔE/E: ' + dE.toExponential(1);
@@ -2143,13 +2433,16 @@
     }
 
     // ── SIM CONTROLS ─────────────────────────────────────────────
-    function startSim(prompt, stepsPerFrame) {
+    // extra: optional fields of the start request (date, paused, custom_bodies)
+    function startSim(prompt, stepsPerFrame, extra) {
       setLoading(true); setPlaying(false);
       setStatus('spin', 'Requesting: ' + prompt);
       connectWS(function () {
         // The speed slider is applied by set_speed only, not a second time here
         wsSend({ action: 'set_speed', multiplier: simState.speedMult });
-        wsSend({ action: 'start', prompt: prompt, fps: 30, steps_per_frame: stepsPerFrame || 1 });
+        var request = { action: 'start', prompt: prompt, fps: 30, steps_per_frame: stepsPerFrame || 1 };
+        Object.keys(extra || {}).forEach(function (key) { request[key] = extra[key]; });
+        wsSend(request);
       });
     }
 
@@ -2461,8 +2754,10 @@
       var abort = new AbortController(), timer = setTimeout(function () { abort.abort(); }, 300000);
       fetch(API + '/api/chat', { method: 'POST', signal: abort.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: msg }) })
         .then(function (r) {
-          if (!r.ok) throw new Error('The server answered with error ' + r.status);
-          return r.json();
+          if (r.ok) return r.json();
+          return r.json().catch(function () { return {}; }).then(function (body) {
+            throw new Error(body.error || 'The server could not answer (error ' + r.status + ')');
+          });
         })
         .then(function (data) {
           removeTyping();
@@ -2821,7 +3116,7 @@
     // ================================================================
     document.addEventListener('keydown', function (e) {
       // Ignore when typing in input/textarea
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;                 // browser shortcuts such as Ctrl+R
       if (e.key === ' ' && /^(BUTTON|SUMMARY)$/.test(e.target.tagName)) return;  // space presses the focused button
       switch (e.key) {
@@ -2854,6 +3149,7 @@
         case 'Escape':
           var menu = document.getElementById('preset-menu');
           if (menu) menu.classList.remove('open');
+          togglePanel('btn-editor', 'editor-panel', false);
           break;
       }
     });
@@ -2890,16 +3186,549 @@
     });
 
     // ================================================================
-    // FEATURE: CUSTOM SCENARIO EDITOR
+    // FEATURE: HISTORY OF THE RUNNING SIMULATION
+    // Collected from frames that carry a "sample" (about 10 a second).
+    // Used by the charts and the export; it draws nothing itself.
     // ================================================================
-    var editorBodies = [];
-    var edBodyId = 0;
+    var simHistory = { meta: null, samples: [], events: [], keepEvery: 1, skipped: 0 };
+
+    function clearHistory(meta) {
+      simHistory = { meta: meta === undefined ? simHistory.meta : meta, samples: [], events: [], keepEvery: 1, skipped: 0 };
+    }
+
+    // Long runs keep the whole time span: when full, every second sample is dropped
+    function historyLimit(bodyCount) {
+      return Math.max(200, Math.min(3000, Math.floor(60000 / Math.max(bodyCount, 1))));
+    }
+
+    function recordHistory(data) {
+      var list = simHistory.samples, last = list[list.length - 1];
+      if (last && data.t < last.t) { clearHistory(); list = simHistory.samples; last = null; }      // after a reset
+      (data.events || []).forEach(function (ev) { simHistory.events.push(ev); });
+      if (!data.sample || (last && data.t === last.t)) return;
+      if (last && ++simHistory.skipped < simHistory.keepEvery) return;
+      simHistory.skipped = 0;
+      list.push({
+        t: data.t, energy: data.energy_drift, momentum: data.sample.momentum_drift,
+        bodies: data.bodies.map(function (b) {
+          return { name: b.name, mass: b.mass, x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz };
+        }),
+        elements: (data.sample.elements || []).filter(function (el) { return !el.error; }),
+      });
+      if (list.length > historyLimit(data.bodies.length)) {
+        simHistory.samples = list.filter(function (_, i) { return i % 2 === 0; });
+        simHistory.keepEvery *= 2;
+      }
+    }
+
+    // UTC time of a moment of the simulation, or null when it has no date
+    function simDate(epoch, t) {
+      if (!epoch) return null;
+      var ms = Date.parse(epoch.replace(' UTC', 'Z').replace(' ', 'T')) + t * 365.25 * 864e5;
+      return isNaN(new Date(ms)) ? null : new Date(ms);
+    }
+
+    // ================================================================
+    // FEATURE: CSV AND JSON EXPORT
+    // ================================================================
+    function csvCell(value) {
+      if (value === null || value === undefined) return '';
+      if (typeof value === 'number') return String(value);
+      var text = String(value);
+      if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;        // spreadsheets would run it as a formula
+      return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+    }
+
+    // One row per body and time. Units are part of the column names
+    function historyToCsv(history) {
+      var solar = history.meta.units === 'solar', u = function (unit) { return solar ? '_' + unit : ''; };
+      var rows = [['t' + u('yr'), 'date_utc', 'body', 'mass' + u('msun'), 'x' + u('au'), 'y' + u('au'), 'z' + u('au'),
+        'vx' + u('au_per_yr'), 'vy' + u('au_per_yr'), 'vz' + u('au_per_yr'), 'orbits', 'semi_major_axis' + u('au'), 'eccentricity',
+        'inclination_deg', 'ascending_node_deg', 'arg_periapsis_deg', 'true_anomaly_deg', 'period' + u('yr'),
+        'energy_error_relative', 'angular_momentum_error_relative']];
+      history.samples.forEach(function (s) {
+        var date = simDate(history.meta.epoch, s.t), byName = {};
+        s.elements.forEach(function (el) { byName[el.name] = el; });
+        s.bodies.forEach(function (b) {
+          var el = byName[b.name] || {};
+          rows.push([s.t, date && date.toISOString(), b.name, b.mass, b.x, b.y, b.z, b.vx, b.vy, b.vz, el.primary, el.a, el.e,
+            el.inc, el.Omega, el.omega, el.f, el.P, s.energy, s.momentum]);
+        });
+      });
+      return rows.map(function (row) { return row.map(csvCell).join(','); }).join('\r\n') + '\r\n';
+    }
+
+    function historyToJson(history) {
+      var solar = history.meta.units === 'solar';
+      return JSON.stringify({
+        format: 'astro-thesaurus-history', version: 1,
+        exported_at: new Date().toISOString(), simulation: history.meta,
+        units: solar ? { time: 'Julian year', length: 'AU', speed: 'AU/yr', mass: 'solar mass', angle: 'degree' } : 'normalized (G = 1)',
+        notes: ['Positions are relative to the centre of mass; real planets use the ecliptic of J2000.',
+          'energy and momentum are relative numerical errors of the integration, not differences from the real system.',
+          'Orbital elements describe the momentary two-body orbit around "primary".'],
+        samples: history.samples, events: history.events,
+      }, null, 1);
+    }
+
+    function downloadText(text, type, ext) {
+      var url = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' })), link = document.createElement('a');
+      var name = (simHistory.meta.name || 'astro').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      link.download = 'astro-' + name + '-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.' + ext;
+      link.href = url;
+      link.click();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+    }
+
+    function exportHistory(ext) {
+      if (!simHistory.meta || !simHistory.samples.length) { setStatus('err', 'Start a simulation first; there is no data to export yet'); return; }
+      if (ext === 'csv') downloadText('\ufeff' + historyToCsv(simHistory), 'text/csv', 'csv');       // the mark tells Excel it is UTF-8
+      else downloadText(historyToJson(simHistory), 'application/json', 'json');
+      var n = simHistory.samples.length, last = simHistory.samples[n - 1].t;
+      addMsg('sys', '⇩ ' + ext.toUpperCase() + ' saved: ' + n + ' times, up to t = ' + last.toPrecision(4), null);
+    }
+
+    document.getElementById('btn-export-csv').addEventListener('click', function () { exportHistory('csv'); });
+    document.getElementById('btn-export-json').addEventListener('click', function () { exportHistory('json'); });
+
+    // ================================================================
+    // FEATURE: CHARTS
+    // errorSeries() and elementSeries() turn the history into lines, drawChart() draws them.
+    // ================================================================
+    // Fixed order; neighbours stay distinct for colour-blind readers on the panel's dark background
+    var CHART_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'];
+    var CHART_QUANTITIES = {
+      a_change: { key: 'a', change: true, title: 'Change of semi-major axis', unit: '%' },
+      a: { key: 'a', title: 'Semi-major axis', unit: 'AU' },
+      e: { key: 'e', title: 'Eccentricity', unit: '' },
+      inc: { key: 'inc', title: 'Inclination', unit: '°' },
+      P_change: { key: 'P', change: true, title: 'Change of orbital period', unit: '%' },
+      P: { key: 'P', title: 'Orbital period', unit: 'yr' },
+    };
+
+    // Every body that has had an orbit, in order of appearance, so colours never move
+    function chartBodies(history) {
+      var names = [];
+      history.samples.forEach(function (s) {
+        s.elements.forEach(function (el) { if (names.indexOf(el.name) < 0) names.push(el.name); });
+      });
+      return names;
+    }
+
+    function errorSeries(history) {
+      return [['Energy', 'energy'], ['Angular momentum', 'momentum']].map(function (kv, i) {
+        return { name: kv[0], color: CHART_COLORS[i], points: history.samples.map(function (s) { return [s.t, s[kv[1]]]; }) };
+      });
+    }
+
+    function elementSeries(history, quantity, body) {
+      var q = CHART_QUANTITIES[quantity], names = chartBodies(history);
+      var shown = body ? [body] : names.slice(0, CHART_COLORS.length);
+      return shown.map(function (name) {
+        var first = null;
+        return {
+          name: name, color: CHART_COLORS[Math.max(names.indexOf(name), 0) % CHART_COLORS.length],
+          points: history.samples.map(function (s) {
+            var el = s.elements.filter(function (x) { return x.name === name; })[0], v = el ? el[q.key] : null;
+            if (typeof v !== 'number') return [s.t, null];
+            if (q.change) {
+              if (first === null) first = v;
+              v = first ? (v / first - 1) * 100 : null;
+            }
+            return [s.t, v];
+          }),
+        };
+      });
+    }
+
+    function chartNumber(v) {
+      if (typeof v !== 'number') return 'n/a';
+      var size = Math.abs(v);
+      return v === 0 ? '0' : size < 1e-3 || size >= 1e5 ? v.toExponential(1) : String(+v.toPrecision(5));
+    }
+
+    function niceTicks(low, high, count) {
+      var raw = (high - low) / count, power = Math.pow(10, Math.floor(Math.log10(raw))), step = power;
+      [1, 2, 5, 10].some(function (m) { step = m * power; return step >= raw; });
+      var out = [];
+      for (var i = Math.ceil(low / step - 1e-9); i * step <= high + step * 1e-9; i++) out.push(i * step);
+      return { values: out, step: step };
+    }
+
+    var LOG_FLOOR = 1e-17;           // an error of exactly 0 is drawn here
+    // options: { log, zero, hoverT }. Returns the plot area, for the pointer
+    function drawChart(cv, series, options) {
+      var W = cv.parentNode.offsetWidth, H = cv.parentNode.offsetHeight, dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (!W || !H) return null;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      var c = cv.getContext('2d'), area = { left: 62, right: W - 12, top: 8, bottom: H - 24 };
+      c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+      c.font = '10px "JetBrains Mono", monospace';
+      var toY = function (v) { return options.log ? Math.log10(Math.max(v, LOG_FLOOR)) : v; };
+      var low = Infinity, high = -Infinity, t0 = Infinity, t1 = -Infinity;
+      series.forEach(function (s) {
+        s.points.forEach(function (p) {
+          t0 = Math.min(t0, p[0]); t1 = Math.max(t1, p[0]);
+          if (typeof p[1] === 'number') { low = Math.min(low, toY(p[1])); high = Math.max(high, toY(p[1])); }
+        });
+      });
+      if (!(low <= high) || !(t1 > t0)) {
+        c.fillStyle = '#9aa4bd'; c.textAlign = 'center';
+        c.fillText(t1 > t0 ? 'Not defined for this system' : 'Waiting for data', W / 2, H / 2);
+        return null;
+      }
+      if (options.log) { low = Math.floor(low); high = Math.max(Math.ceil(high), low + 2); }
+      else {
+        // Rounding noise must not be blown up to the full height
+        var size = Math.max(Math.abs(low), Math.abs(high)), least = options.change ? 1e-6 : Math.max(size * 1e-6, 1e-9);
+        var pad = Math.max((high - low) * 0.08, least);
+        low -= pad; high += pad;
+      }
+      var px = function (t) { return area.left + (t - t0) / (t1 - t0) * (area.right - area.left); };
+      var py = function (y) { return area.bottom - (y - low) / (high - low) * (area.bottom - area.top); };
+
+      c.lineWidth = 1; c.textBaseline = 'middle'; c.textAlign = 'right';
+      var ticks = options.log ? { values: [], step: 1 } : niceTicks(low, high, 4);
+      if (options.log) for (var e = low, by = Math.ceil((high - low) / 5); e <= high; e += by) ticks.values.push(e);
+      // Enough digits to tell neighbouring ticks apart
+      var digits = Math.max(0, Math.min(12, -Math.floor(Math.log10(ticks.step) + 1e-9)));
+      ticks.values.forEach(function (v) {
+        c.strokeStyle = 'rgba(255,255,255,0.07)'; c.beginPath(); c.moveTo(area.left, py(v)); c.lineTo(area.right, py(v)); c.stroke();
+        c.fillStyle = '#9aa4bd';
+        c.fillText(options.log ? '1e' + v : digits > 6 ? v.toExponential(1) : v.toFixed(digits), area.left - 6, py(v));
+      });
+      c.textAlign = 'center'; c.textBaseline = 'top';
+      var times = niceTicks(t0, t1, Math.max(2, Math.floor((area.right - area.left) / 110)));
+      times.values.forEach(function (t) {
+        c.fillText(String(+t.toPrecision(6)) + (options.timeUnit || ''), Math.max(area.left + 12, Math.min(area.right - 16, px(t))), area.bottom + 8);
+      });
+
+      c.lineWidth = 2; c.lineJoin = 'round';
+      series.forEach(function (s) {
+        c.strokeStyle = s.color; c.beginPath();
+        var pen = false;
+        s.points.forEach(function (p) {
+          if (typeof p[1] !== 'number') { pen = false; return; }
+          pen ? c.lineTo(px(p[0]), py(toY(p[1]))) : c.moveTo(px(p[0]), py(toY(p[1])));
+          pen = true;
+        });
+        c.stroke();
+      });
+      if (typeof options.hoverT === 'number') {
+        c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1;
+        c.beginPath(); c.moveTo(px(options.hoverT), area.top); c.lineTo(px(options.hoverT), area.bottom); c.stroke();
+      }
+      area.t0 = t0; area.t1 = t1;
+      return area;
+    }
+
+    function chartLegend(id, series, index, unit) {
+      var box = document.getElementById(id);
+      box.textContent = '';
+      series.forEach(function (s) {
+        var item = document.createElement('span'), key = document.createElement('span'), value = document.createElement('b');
+        var p = s.points[index];
+        key.className = 'chart-key'; key.style.background = s.color;
+        value.textContent = p ? chartNumber(p[1]) + (typeof p[1] === 'number' ? unit : '') : '';
+        item.appendChild(key); item.appendChild(document.createTextNode(s.name + ' ')); item.appendChild(value);
+        box.appendChild(item);
+      });
+    }
+
+    var chartHover = null, chartAreas = {};       // chartHover: index of the sample under the pointer
+    function updateBodyChoice() {
+      var select = document.getElementById('chart-body'), names = chartBodies(simHistory), wanted = ['All bodies'].concat(names).join('\n');
+      if (select.dataset.names === wanted) return;
+      var before = select.value;
+      select.dataset.names = wanted; select.textContent = '';
+      [''].concat(names).forEach(function (name) {
+        var o = document.createElement('option'); o.value = name; o.textContent = name || 'All bodies'; select.appendChild(o);
+      });
+      select.value = names.indexOf(before) < 0 ? '' : before;
+    }
+
+    function drawCharts() {
+      var n = simHistory.samples.length;
+      document.getElementById('charts-empty').hidden = n > 0;
+      document.getElementById('chart-error-box').hidden = document.getElementById('chart-element-box').hidden = n === 0;
+      if (!n) return;
+      updateBodyChoice();
+      var solar = simHistory.meta.units === 'solar', index = chartHover === null ? n - 1 : Math.min(chartHover, n - 1);
+      var hoverT = chartHover === null ? null : simHistory.samples[index].t, timeUnit = solar ? ' yr' : '';
+      var errors = errorSeries(simHistory);
+      chartLegend('chart-error-legend', errors, index, '');
+      chartAreas.error = drawChart(document.getElementById('chart-error'), errors, { log: true, hoverT: hoverT, timeUnit: timeUnit });
+
+      var id = document.getElementById('chart-quantity').value || 'a_change', q = CHART_QUANTITIES[id], body = document.getElementById('chart-body').value;
+      var unit = q.unit === '%' || q.unit === '°' ? q.unit : q.unit && solar ? ' ' + q.unit : '', series = elementSeries(simHistory, id, body);
+      document.getElementById('chart-element-title').textContent = q.title + (unit ? ' (' + unit.trim() + ')' : '');
+      var hiddenCount = body ? 0 : chartBodies(simHistory).length - series.length;
+      document.getElementById('chart-element-note').textContent =
+        (q.change ? 'Relative to the start. ' : '') + 'Momentary orbit around the body it orbits; pulls from other bodies change it.' +
+        (hiddenCount > 0 ? ' The first ' + series.length + ' bodies are shown; choose another one above.' : '');
+      chartLegend('chart-element-legend', series, index, unit);
+      chartAreas.element = drawChart(document.getElementById('chart-element'), series, { change: q.change, hoverT: hoverT, timeUnit: timeUnit });
+
+      var date = simDate(simHistory.meta.epoch, simHistory.samples[index].t);
+      document.getElementById('chart-time').textContent = (chartHover === null ? 'Latest: ' : 'At ') + 't = ' +
+        +simHistory.samples[index].t.toPrecision(5) + timeUnit + (date ? ', ' + date.toISOString().slice(0, 10) : '');
+    }
+
+    function initCharts() {
+      ['error', 'element'].forEach(function (which) {
+        var cv = document.getElementById('chart-' + which);
+        cv.addEventListener('pointermove', function (e) {
+          var area = chartAreas[which], list = simHistory.samples;
+          if (!area || !list.length) return;
+          var t = area.t0 + (e.clientX - cv.getBoundingClientRect().left - area.left) / (area.right - area.left) * (area.t1 - area.t0), best = 0;
+          list.forEach(function (s, i) { if (Math.abs(s.t - t) < Math.abs(list[best].t - t)) best = i; });
+          chartHover = best; drawCharts();
+        });
+        cv.addEventListener('pointerleave', function () { chartHover = null; drawCharts(); });
+      });
+      ['chart-quantity', 'chart-body'].forEach(function (id) { document.getElementById(id).addEventListener('change', drawCharts); });
+      setInterval(function () { if (currentView === 'charts' && simState.playing) drawCharts(); }, 500);
+      window.addEventListener('resize', function () { if (currentView === 'charts') drawCharts(); });
+    }
+
+    // ================================================================
+    // FEATURE: POSITIONS FOR A DATE
+    // ================================================================
+    var DATE_MIN = '1600-01-01', DATE_MAX = '2500-12-31';
+    var NOTABLE_DATES = [
+      ['1610-01-07T17:00', 'Galileo sees the moons of Jupiter'],
+      ['1781-03-13T22:00', 'Herschel discovers Uranus'],
+      ['1846-09-23T23:00', 'Neptune is discovered'],
+      ['1969-07-20T20:17', 'Apollo 11 lands on the Moon'],
+      ['1977-08-20T14:29', 'Voyager 2 is launched'],
+      ['2020-12-21T18:20', 'Great conjunction of Jupiter and Saturn'],
+    ];
+
+    function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+    // Moves YYYY-MM-DD by days, months or years and stays inside the allowed range
+    function shiftDate(text, amount, unit) {
+      var p = text.split('-').map(Number), d;
+      if (unit === 'day') d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + amount));
+      else {
+        var months = p[0] * 12 + p[1] - 1 + amount * (unit === 'year' ? 12 : 1);
+        var year = Math.floor(months / 12), month = months - year * 12, last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+        d = new Date(Date.UTC(year, month, Math.min(p[2], last)));        // 31 January + 1 month = 28 February
+      }
+      var out = d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
+      return out < DATE_MIN ? DATE_MIN : out > DATE_MAX ? DATE_MAX : out;
+    }
+
+    function chosenDate() {
+      var day = document.getElementById('date-day').value, time = document.getElementById('date-time').value || '12:00';
+      return day ? day + 'T' + time : null;
+    }
+
+    function showDate() {
+      var date = chosenDate();
+      if (!date) { setStatus('err', 'Choose a complete date from 1600 to 2500 first'); return; }
+      startSim(document.getElementById('date-scope').value || 'solar system', 1, { date: date, paused: document.getElementById('date-paused').checked });
+      setStatus('spin', 'Loading positions for ' + date.replace('T', ' ') + ' UTC…');
+    }
+
+    function setDate(date) {
+      document.getElementById('date-day').value = date.slice(0, 10);
+      document.getElementById('date-time').value = date.slice(11, 16) || '12:00';
+    }
+
+    function initDateBar() {
+      var step = document.getElementById('date-step'), events = document.getElementById('date-event');
+      setDate(new Date().toISOString());
+      NOTABLE_DATES.forEach(function (row) {
+        var o = document.createElement('option'); o.value = row[0]; o.textContent = row[0].slice(0, 10) + '  ' + row[1]; events.appendChild(o);
+      });
+      var move = function (sign) {
+        if (loading) return;                     // one download at a time
+        var date = chosenDate(), by = (step.value || '1 day').split(' ');
+        if (!date) { showDate(); return; }
+        document.getElementById('date-day').value = shiftDate(date.slice(0, 10), sign * Number(by[0]), by[1]);
+        showDate();
+      };
+      document.getElementById('date-prev').addEventListener('click', function () { move(-1); });
+      document.getElementById('date-next').addEventListener('click', function () { move(1); });
+      document.getElementById('date-now').addEventListener('click', function () { setDate(new Date().toISOString()); showDate(); });
+      document.getElementById('date-show').addEventListener('click', showDate);
+      document.getElementById('date-day').addEventListener('keydown', function (e) { if (e.key === 'Enter') showDate(); });
+      events.addEventListener('change', function () { if (this.value) { setDate(this.value); showDate(); this.value = ''; } });
+      document.getElementById('btn-date').addEventListener('click', function () { togglePanel('btn-date', 'date-bar'); });
+    }
+
+    function togglePanel(button, panel, open) {
+      var el = document.getElementById(panel), btn = document.getElementById(button);
+      el.hidden = open === undefined ? !el.hidden : !open;
+      btn.className = el.hidden ? 'btn' : 'btn on';
+      btn.setAttribute('aria-expanded', !el.hidden);
+      resizeCanvas();
+    }
+
+    // ================================================================
+    // FEATURE: CUSTOM SYSTEM EDITOR
+    // editorBodies holds what was typed; customBodies() turns it into the
+    // request. The server computes positions and velocities.
+    // ================================================================
+    var editorBodies = [], edBodyId = 0;
+    var MASS_UNITS = { sun: ['Suns', 1], jupiter: ['Jupiters', 9.5458e-4], earth: ['Earths', 3.003e-6], moon: ['Moons', 3.694e-8] };
+    var EDITOR_TYPES = {
+      star: ['#fff200', 16], planet: ['#4fffb0', 7], moon: ['#cccccc', 4], comet: ['#aaddff', 3], blackhole: ['#8a5cff', 12],
+      neutron: ['#aaddff', 8], dwarf: ['#c9a87c', 6], spacecraft: ['#ffffff', 3],
+    };
+    var EDITOR_COLORS = ['#4fffb0', '#ff6b35', '#44aaff', '#e8cda0', '#bf7fff', '#c88b3a', '#7de8e8', '#ff8fc7'];
+    // key, label, lowest, highest
+    var EDITOR_ORBIT = [
+      ['a', 'Distance a (AU)', 1e-6, 1e6], ['e', 'Eccentricity e', 0, 0.999], ['inc', 'Inclination (°)', 0, 180],
+      ['node', 'Ascending node (°)', -360, 360], ['peri', 'Arg. of periapsis (°)', -360, 360], ['anomaly', 'Position, true anomaly (°)', -360, 360],
+    ];
+
+    function addEditorBody(values) {
+      edBodyId++;
+      var body = { id: edBodyId, name: 'Body ' + edBodyId, type: 'planet', mass: '1', unit: 'earth', around: '', a: '1', e: '0', inc: '0', node: '0', peri: '0', anomaly: '0' };
+      Object.keys(values || {}).forEach(function (k) { body[k] = values[k]; });
+      editorBodies.push(body);
+      return body;
+    }
+
+    function editorExample() {
+      editorBodies = []; edBodyId = 0;
+      var star = addEditorBody({ name: 'Star', type: 'star', mass: '1', unit: 'sun' });
+      addEditorBody({ name: 'Inner planet', mass: '5', around: String(star.id), a: '0.7', e: '0.05' });
+      addEditorBody({ name: 'Tilted giant', mass: '1', unit: 'jupiter', around: String(star.id), a: '3', e: '0.2', inc: '35', node: '60', peri: '90' });
+    }
+
+    // {bodies} for the server, or {error} in plain words
+    function customBodies(list) {
+      var names = {}, centres = 0, out = [], error = null;
+      var fail = function (text) { error = error || text; };
+      var read = function (body, value, label, low, high) {
+        var n = String(value).trim() === '' ? NaN : Number(value);
+        if (!isFinite(n)) fail(body.name + ': ' + label + ' must be a number');
+        else if (n < low || n > high) fail(body.name + ': ' + label + ' must be between ' + low + ' and ' + high);
+        return n;
+      };
+      if (!list.length) fail('Add at least one body');
+      list.forEach(function (b, i) {
+        var name = b.name.trim();
+        if (!name) fail('Body ' + (i + 1) + ' has no name');
+        if (names['n:' + name]) fail('Two bodies are called ' + name);
+        names['n:' + name] = true;
+      });
+      list.forEach(function (b, i) {
+        var style = EDITOR_TYPES[b.type] || EDITOR_TYPES.planet;
+        var body = {
+          name: b.name.trim(), type: b.type, mass: read(b, b.mass, 'mass', 0, 1e9) * MASS_UNITS[b.unit][1],
+          color: b.type === 'planet' ? EDITOR_COLORS[i % EDITOR_COLORS.length] : style[0], radius: style[1],
+        };
+        if (b.around === '') centres++;
+        else {
+          var host = b.around === 'above' ? list.slice(0, i).map(function (x) { return x.name.trim(); })
+            : (list.filter(function (x) { return String(x.id) === b.around; })[0] || { name: '' }).name.trim();
+          if (!host.length) fail(b.name + ' has nothing to orbit');
+          var v = {};
+          EDITOR_ORBIT.forEach(function (f) { v[f[0]] = read(b, b[f[0]], f[1], f[2], f[3]); });
+          body.orbit = { around: host, a: v.a, e: v.e, inclination_deg: v.inc, node_deg: v.node, periapsis_deg: v.peri, anomaly_deg: v.anomaly };
+        }
+        out.push(body);
+      });
+      if (centres !== 1) fail(centres ? 'Only one body can be the centre. Choose what the others orbit' : 'One body must be the centre');
+      return error ? { error: error } : { bodies: out };
+    }
+
+    function renderEditor() {
+      var box = document.getElementById('editor-bodies');
+      box.textContent = '';
+      var cell = function (parent, label, control) {
+        var wrap = document.createElement('label');
+        wrap.className = 'ed-cell'; wrap.appendChild(document.createTextNode(label));
+        control.className = 'field'; wrap.appendChild(control); parent.appendChild(wrap);
+        return control;
+      };
+      var input = function (body, key, number) {
+        var el = document.createElement('input');
+        el.type = number ? 'number' : 'text'; if (number) el.step = 'any'; else el.maxLength = 40;
+        el.value = body[key];
+        el.addEventListener('input', function () { body[key] = el.value; });
+        return el;
+      };
+      var choice = function (body, key, options, again) {
+        var el = document.createElement('select');
+        options.forEach(function (kv) { var o = document.createElement('option'); o.value = kv[0]; o.textContent = kv[1]; el.appendChild(o); });
+        el.value = body[key];
+        el.addEventListener('change', function () { 
+          body[key] = el.value;
+          if (again) { renderEditor(); document.getElementById(el.id).focus(); }
+        });
+        return el;
+      };
+      editorBodies.forEach(function (body, i) {
+        var card = document.createElement('div'), grid = document.createElement('div');
+        card.className = 'ed-body'; grid.className = 'ed-grid'; card.appendChild(grid);
+        cell(grid, 'Name', input(body, 'name')).addEventListener('change', function () {
+          // Only the lists that name this body change, so the keyboard focus stays where it is
+          box.querySelectorAll('option[value="' + body.id + '"]').forEach(function (o) { o.textContent = body.name || 'unnamed'; });
+        });
+        cell(grid, 'Type', choice(body, 'type', Object.keys(EDITOR_TYPES).map(function (t) {
+          return [t, { blackhole: 'black hole', neutron: 'neutron star', dwarf: 'dwarf planet' }[t] || t];
+        })));
+        cell(grid, 'Mass', input(body, 'mass', true));
+        cell(grid, 'Mass unit', choice(body, 'unit', Object.keys(MASS_UNITS).map(function (u) { return [u, MASS_UNITS[u][0]]; })));
+        var hosts = [['', 'nothing']];
+        editorBodies.forEach(function (b) { if (b !== body) hosts.push([String(b.id), b.name || 'unnamed']); });
+        if (i > 1) hosts.push(['above', 'centre of all bodies above']);
+        cell(grid, 'Orbits', choice(body, 'around', hosts, true)).id = 'ed-around-' + body.id;
+        if (body.around !== '') EDITOR_ORBIT.forEach(function (f) { cell(grid, f[1], input(body, f[0], true)); });
+        if (editorBodies.length > 1) {
+          var remove = document.createElement('button');
+          remove.type = 'button'; remove.className = 'btn red'; remove.textContent = 'Remove';
+          remove.setAttribute('aria-label', 'Remove ' + body.name);
+          remove.addEventListener('click', function () {
+            editorBodies = editorBodies.filter(function (b) { return b !== body; });
+            editorBodies.forEach(function (b, k) {
+              if (b.around === String(body.id) || (b.around === 'above' && k < 2)) b.around = k ? String(editorBodies[0].id) : '';
+            });
+            renderEditor();
+          });
+          card.appendChild(remove);
+        }
+        box.appendChild(card);
+      });
+    }
+
+    function startCustom() {
+      var request = customBodies(editorBodies), box = document.getElementById('editor-error');
+      box.textContent = request.error || '';
+      if (request.error) return;
+      togglePanel('btn-editor', 'editor-panel', false);
+      startSim(document.getElementById('editor-name').value.trim() || 'My system', 1, { custom_bodies: request.bodies });
+    }
+
+    function initEditor() {
+      editorExample(); renderEditor();
+      document.getElementById('btn-editor').addEventListener('click', function () {
+        if (currentView !== 'sim') { setView('sim'); togglePanel('btn-editor', 'editor-panel', true); }
+        else togglePanel('btn-editor', 'editor-panel');
+      });
+      document.getElementById('editor-close').addEventListener('click', function () { togglePanel('btn-editor', 'editor-panel', false); });
+      document.getElementById('editor-add').addEventListener('click', function () {
+        addEditorBody({ around: editorBodies.length ? String(editorBodies[0].id) : '' }); renderEditor();
+      });
+      document.getElementById('editor-reset').addEventListener('click', function () {
+        editorExample(); renderEditor(); document.getElementById('editor-error').textContent = '';
+      });
+      document.getElementById('editor-start').addEventListener('click', startCustom);
+    }
     // ================================================================
     // INIT all features on page load
     // ================================================================
     window.addEventListener('load', function () {
       initTooltip();
       initEnergyGraph();
+      initCharts();
+      initDateBar();
+      initEditor();
 
       // Wire 3D toggle button
       document.getElementById('btn-3d').addEventListener('click', function () {
@@ -3136,4 +3965,4 @@
   </script>
 </body>
 
-</html>
+</html>

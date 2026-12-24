@@ -22,14 +22,17 @@ from concurrent.futures import ThreadPoolExecutor
 
 import anyio
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 import config
 import simulation_service
+from errors import UserError, describe, shorten
 from local_access import LocalHostOnly
 
 log = logging.getLogger("astro.server")
@@ -43,7 +46,13 @@ app.add_middleware(LocalHostOnly)       # added last, so it runs first
 _BASE = os.path.dirname(os.path.abspath(__file__))
 
 MAX_PROMPT_CHARS = 2000
+MAX_CHAT_CHARS = 20_000                     # chat_service answers the first 2,000
 MAX_WS_MESSAGE_CHARS = 200_000
+# Refused by the WebSocket library before the message is in memory. A character
+# takes up to 4 bytes, so every message within MAX_WS_MESSAGE_CHARS gets through.
+MAX_WS_MESSAGE_BYTES = 4 * MAX_WS_MESSAGE_CHARS
+SAMPLE_SECONDS = 0.1                        # chart data at most this often
+MAX_QUEUED_MESSAGES = 32                    # per connection; a faster client has to wait
 NOTHING_RUNNING = "Nothing is running"      # the page looks for this text
 
 # Preparing a scenario can wait minutes for the language model or for NASA. It has
@@ -61,8 +70,15 @@ async def _run_slow(function, *args):
 
 
 @app.get("/")
+@app.get("/index_rebound.html")
 async def serve_ui():
     return FileResponse(os.path.join(_BASE, "index_rebound.html"))
+
+
+@app.get("/index_v2.html")
+async def retired_page():
+    """The older page was retired; its address leads to the current one."""
+    return RedirectResponse("/")
 
 
 def get_rag_doc_count() -> int:
@@ -80,21 +96,40 @@ class SimRequest(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    message: str
+    message: str = Field(max_length=MAX_CHAT_CHARS)
+
+
+# ── ERRORS OF THE REST API ────────────────────────────────────
+
+@app.exception_handler(RequestValidationError)
+async def _invalid_request(_, exc):
+    """"error" is for people; "detail" keeps FastAPI's usual list for programs."""
+    parts = []
+    for problem in exc.errors()[:3]:
+        field = str(problem["loc"][-1]) if problem.get("loc") else "request"
+        parts.append("The request is not valid JSON" if problem.get("type") == "json_invalid"
+                     else f"{field}: {problem.get('msg', 'invalid value')}")
+    detail = [{k: v for k, v in p.items() if k not in ("input", "ctx", "url")} for p in exc.errors()]
+    return JSONResponse({"error": "; ".join(parts), "detail": jsonable_encoder(detail)}, status_code=422)
+
+
+@app.exception_handler(Exception)
+async def _unexpected_error(_, exc):
+    return JSONResponse({"error": describe(exc, "The server could not complete this request.")}, status_code=500)
 
 
 # ── WEBSOCKET SIMULATION STREAM ───────────────────────────────
 
 def _finite(value, label, low, high):
-    """A number from the client limited to [low, high]. Raises ValueError."""
+    """A number from the client limited to [low, high]. Raises UserError."""
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-        raise ValueError(f"{label} must be a number")
+        raise UserError(f"{label} must be a number")
     try:
         number = float(value)
-    except ValueError:
-        raise ValueError(f"{label} must be a number") from None
+    except (ValueError, OverflowError):
+        raise UserError(f"{label} must be a number") from None
     if not math.isfinite(number) or number <= 0:
-        raise ValueError(f"{label} must be greater than 0")
+        raise UserError(f"{label} must be greater than 0")
     return min(max(number, low), high)
 
 
@@ -118,7 +153,10 @@ class SimulationSession:
 
     def __init__(self, websocket):
         self.ws = websocket
+        # Results of background work are few and always accepted. Messages from the
+        # client take one of these places first, so a flood waits in the network.
         self.inbox = asyncio.Queue()
+        self.places = asyncio.Semaphore(MAX_QUEUED_MESSAGES)
         self.engine = None
         self.playing = False
         self.speed = 1.0
@@ -129,6 +167,8 @@ class SimulationSession:
         self.preparing = 0          # start requests occupying a thread
         self.waiting = None         # newest start request without a thread yet
         self.tasks = set()
+        self.start_paused = False
+        self.next_sample = 0.0      # when the next frame with chart data is due
         self.checking = None        # number of the start whose accuracy is being checked
 
     async def send(self, kind, **fields):
@@ -155,6 +195,7 @@ class SimulationSession:
                     if item[1] == self.loading:       # otherwise replaced or stopped meanwhile
                         await self._loaded(item[2])
                 else:
+                    self.places.release()
                     await self._handle_safely(item[1])
         except ClientGone:
             pass
@@ -166,6 +207,7 @@ class SimulationSession:
     async def _read(self):
         try:
             while True:
+                await self.places.acquire()
                 self.inbox.put_nowait(("message", await self.ws.receive_text()))
         except Exception:           # disconnected, or not a text message
             self.inbox.put_nowait(("closed", None))
@@ -188,21 +230,18 @@ class SimulationSession:
         """A bad message gets an error reply; the connection stays usable."""
         try:
             if len(raw) > MAX_WS_MESSAGE_CHARS:
-                raise ValueError("Message too large")
+                raise UserError("Message too large")
             try:
                 msg = json.loads(raw)
-            except ValueError:
-                raise ValueError("Message is not valid JSON") from None
+            except (ValueError, RecursionError):
+                raise UserError("Message is not valid JSON") from None
             if not isinstance(msg, dict):
-                raise ValueError("Message must be a JSON object")
+                raise UserError("Message must be a JSON object")
             await self._handle(msg)
         except ClientGone:
             raise
-        except ValueError as exc:
-            await self.send("error", message=str(exc))
         except Exception as exc:
-            log.exception("Action failed")
-            await self.send("error", message=f"Request failed: {exc}")
+            await self.send("error", message=describe(exc, "The request could not be carried out."))
 
     async def _handle(self, msg):
         action = msg.get("action", "")
@@ -225,7 +264,7 @@ class SimulationSession:
         elif action == "reset":
             self.playing = False
             self.engine.reset()
-            await self.send("frame", data=self.engine.get_frame())
+            await self.send("frame", data=self._with_sample(self.engine, self.engine.get_frame()))
             await self.send("status", message="Reset")
 
         elif action == "set_speed":
@@ -252,20 +291,26 @@ class SimulationSession:
                 self._background(self._check_accuracy(self.loading, self.engine.snapshot()))
 
         else:
-            raise ValueError(f"Unknown action {str(action)[:40]!r}")
+            raise UserError(f"Unknown action {shorten(action)}")
 
     async def _start(self, msg):
         prompt = msg.get("prompt", "solar system")
         if not isinstance(prompt, str) or len(prompt) > MAX_PROMPT_CHARS:
-            raise ValueError(f"prompt must be text of at most {MAX_PROMPT_CHARS} characters")
+            raise UserError(f"prompt must be text of at most {MAX_PROMPT_CHARS} characters")
         self.fps = _finite(msg.get("fps", 30), "fps", 1, 60)
         self.steps_per_frame = max(1, round(
             _finite(msg.get("steps_per_frame", 2), "steps_per_frame", 1, 100)))
+        date, paused = msg.get("date"), msg.get("paused", False)
+        if date is not None:
+            simulation_service.parse_date(date)         # refused before anything is stopped
+        if not isinstance(paused, bool):
+            raise UserError("paused must be true or false")
+        self.start_paused = paused
         self.playing = False
         self.engine = None
         self.loading += 1
         await self.send("status", message=f"Generating scenario: {prompt}")
-        self.waiting = (self.loading, prompt, msg.get("custom_bodies"))
+        self.waiting = (self.loading, prompt, msg.get("custom_bodies"), *([date] if date else []))
         self._prepare_waiting()
 
     def _prepare_waiting(self):
@@ -274,10 +319,13 @@ class SimulationSession:
             self.preparing += 1
             self._background(self._prepare(*request))
 
-    async def _prepare(self, number, prompt, custom_bodies):
+    async def _prepare(self, number, *request):
         try:
             result = await asyncio.get_running_loop().run_in_executor(
-                _PREPARE_POOL, simulation_service.prepare, prompt, custom_bodies)
+                _PREPARE_POOL, simulation_service.prepare, *request)
+        except Exception as exc:
+            result = {"ok": False, "error": describe(exc, "The simulation could not be started.")}
+        try:
             self.inbox.put_nowait(("loaded", number, result))
         finally:
             self.preparing -= 1
@@ -293,8 +341,7 @@ class SimulationSession:
         try:
             report = await _run_slow(compute_accuracy, engine)
         except Exception as exc:
-            log.exception("Accuracy check failed")
-            report = {"error": f"Accuracy check failed: {exc}", "metrics": {}}
+            report = {"error": describe(exc, "The accuracy could not be checked."), "metrics": {}}
         self.inbox.put_nowait(("accuracy", number, report))
 
     async def _loaded(self, result):
@@ -317,18 +364,35 @@ class SimulationSession:
             "notices":     result["notices"],
             "orbits":      result.get("orbits", []),
             "modifications": result.get("modifications", []),
+            "paused":      self.start_paused,
         }
         await self.send("scenario", source=result.get("source", "ai"), data=data)
-        await self.send("frame", data=result["frame"])
-        self.playing = True
+        await self.send("frame", data=self._with_sample(engine, result["frame"]))
+        self.playing = not self.start_paused
         self.next_frame = time.monotonic() + 1.0 / self.fps
+
+    def _with_sample(self, engine, frame):
+        """
+        Adds the chart data ("sample") to a frame. Elements take longer to
+        compute for many bodies, so samples may use at most 5% of the time.
+        """
+        started = time.monotonic()
+        frame["sample"] = engine.get_sample()
+        now = time.monotonic()
+        self.next_sample = now + max(SAMPLE_SECONDS, 20 * (now - started))
+        return frame
+
+    def _advance(self, engine):
+        frame = engine.step(self.steps_per_frame)
+        return self._with_sample(engine, frame) if time.monotonic() >= self.next_sample else frame
 
     async def _send_next_frame(self):
         try:
-            frame = await asyncio.to_thread(self.engine.step, self.steps_per_frame)
+            frame = await asyncio.to_thread(self._advance, self.engine)
         except Exception as exc:
             self.playing = False
-            await self.send("error", message=f"Simulation error: {exc}")
+            await self.send("error", message="Simulation error: " + describe(
+                exc, "the calculation stopped unexpectedly."))
             return
         await self.send("frame", data=frame)
         # Keep to the frame rate; after a slow step do not try to catch up
@@ -343,7 +407,10 @@ async def websocket_sim(websocket: WebSocket):
     Protocol:
       CLIENT → SERVER: JSON with action
         {"action": "start", "prompt": "hot jupiter system", "fps": 30, "steps_per_frame": 2}
-             optional "custom_bodies": [{name, mass, x, y, vx, vy, ...}]
+             optional "custom_bodies": [{name, mass, x, y, vx, vy, ...}], or with "orbit":
+                 {around, a, e, inclination_deg, node_deg, periapsis_deg, anomaly_deg}
+             optional "date": "1969-07-20" or "1969-07-20T20:17" (UTC), for real planet positions
+             optional "paused": true to show the starting positions only
         {"action": "pause"}
         {"action": "resume"}
         {"action": "reset"}
@@ -354,8 +421,9 @@ async def websocket_sim(websocket: WebSocket):
 
       SERVER → CLIENT:
         {"type": "scenario", "source": "...", "data": {name, description, N, integrator, scale,
-             bodies_meta[], units, data_source, notices[], orbits[], modifications[]}}
-        {"type": "frame",    "data": {t, N, bodies[], energy_drift, collision, events[]?}}
+             bodies_meta[], units, data_source, notices[], orbits[], modifications[], paused}}
+        {"type": "frame",    "data": {t, N, bodies[], energy_drift, collision, events[]?, sample?}}
+             sample, about 10 times a second: {momentum_drift, elements[]} for charts and export
         {"type": "elements", "data": [...]}
         {"type": "accuracy", "data": {...}}
         {"type": "error",    "message": "..."}      the connection stays open
@@ -397,7 +465,8 @@ def _simulate_once(req):
                 notices.append(f"Stopped after {len(frames)} of {n_frames} frames: time limit")
                 break
     except Exception as exc:
-        notices.append(f"Stopped after {len(frames)} of {n_frames} frames: {exc}")
+        notices.append(f"Stopped after {len(frames)} of {n_frames} frames: "
+                       + describe(exc, "the calculation stopped unexpectedly."))
     return {
         "scenario": result["scenario"],
         "source":   result.get("source", "ai"),
@@ -467,31 +536,35 @@ def _accuracy_check(years):
         report["integration_years"] = years
         return report
     except Exception as e:
-        log.warning("Accuracy check failed: %s", e)
-        return JSONResponse({"error": str(e)}, status_code=500)
+        return JSONResponse({"error": describe(e, "The accuracy could not be checked.")}, status_code=500)
 
 
 @app.get("/api/horizons")
-async def horizons_scenario():
+async def horizons_scenario(date: str | None = Query(None, max_length=20)):
     """
-    Return a scenario dict built from live NASA JPL Horizons data.
-    REBOUND fetches actual positions/velocities for the current time.
+    Return a scenario dict built from NASA JPL Horizons data.
+
+    ?date=1969-07-20 or 1969-07-20T20:17 (UTC) — default: now
     """
-    return await _run_slow(_horizons_scenario)
-
-
-def _horizons_scenario():
     try:
-        engine = simulation_service.load_horizons(simulation_service.SOLAR_SYSTEM_BODIES)
-        from rebound_engine import jd_to_iso
-        epoch = jd_to_iso(engine._epoch_jd) + " UTC"
+        jd = simulation_service.parse_date(date) if date else None
+    except UserError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=422)
+    return await _run_slow(_horizons_scenario, jd)
+
+
+def _horizons_scenario(jd=None):
+    try:
+        engine = simulation_service.load_horizons(simulation_service.SOLAR_SYSTEM_BODIES, jd=jd)
+        from rebound_engine import tdb_to_iso
+        epoch = tdb_to_iso(engine._epoch_jd) + " UTC"
         frame = engine.get_frame()
         bodies = [{k: b[k] for k in ("name", "mass", "x", "y", "z", "vx", "vy", "vz",
                                      "color", "radius", "type")} for b in frame["bodies"]]
         return {
             "ok": True,
             "scenario": {
-                "name":        "Solar System — Live NASA Data",
+                "name":        "Solar System — " + ("NASA Data" if jd else "Live NASA Data"),
                 "description": f"Real positions from NASA JPL Horizons ({epoch})",
                 "units":       "solar",
                 "integrator":  "ias15",
@@ -503,8 +576,7 @@ def _horizons_scenario():
             }
         }
     except Exception as e:
-        log.warning("Horizons request failed: %s", e)
-        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+        return JSONResponse({"ok": False, "error": describe(e, "NASA data could not be loaded.")}, status_code=500)
 
 
 @app.get("/api/examples")
@@ -538,4 +610,5 @@ if __name__ == "__main__":
     print("  ╚══════════════════════════════════════════╝")
     print(f"     App:  http://localhost:{config.PORT}")
     print(f"     WS:   ws://localhost:{config.PORT}/ws/sim\n")
-    uvicorn.run(app, host=config.HOST, port=config.PORT, reload=False)
+    uvicorn.run(app, host=config.HOST, port=config.PORT, reload=False,
+                ws_max_size=MAX_WS_MESSAGE_BYTES, ws_max_queue=MAX_QUEUED_MESSAGES)

@@ -16,6 +16,7 @@ import threading
 
 import catalog
 import config
+from errors import describe
 from knowledge_base import BY_ID, CURATED_SOURCE, PLANETS, keyword_search, title
 
 log = logging.getLogger(__name__)
@@ -114,7 +115,8 @@ def get_collection():
             raise RagUnavailable("The chromadb package is not installed. "
                                  "Run: pip install -r requirements.txt") from None
         except Exception as exc:
-            raise RagUnavailable(f"The knowledge database could not be opened ({exc}). {build}") from exc
+            log.warning("Could not open the database: %s", exc)
+            raise RagUnavailable(f"The knowledge database could not be opened. {build}") from exc
         return _collection
 
 
@@ -133,7 +135,7 @@ def status():
         return {"ready": False, "documents": 0, "message": str(exc)}
     except Exception as exc:                # rebuilt while we were running
         reset_connection()
-        return {"ready": False, "documents": 0, "message": f"Database error: {exc}"}
+        return {"ready": False, "documents": 0, "message": describe(exc, "The knowledge database could not be read.")}
 
 
 def is_orbital_query(text):
@@ -152,7 +154,8 @@ def _search(question, n_results, doc_type=None):
         except Exception as exc:
             reset_connection()              # the collection was probably rebuilt
             if attempt == 2:
-                raise RagUnavailable(f"Knowledge database query failed: {exc}") from exc
+                log.warning("Database query failed: %s", exc)
+                raise RagUnavailable("The knowledge database could not be searched") from exc
     out = []
     for cid, text, meta, dist in zip(r["ids"][0], r["documents"][0],
                                      r["metadatas"][0], r["distances"][0]):

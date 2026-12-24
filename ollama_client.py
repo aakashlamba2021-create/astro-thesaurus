@@ -10,6 +10,7 @@ import config
 
 class OllamaError(RuntimeError):
     """`kind` is one of: unavailable, model_missing, timeout, bad_response."""
+    user_facing = True
 
     def __init__(self, kind, message):
         super().__init__(message)
@@ -65,7 +66,7 @@ def generate(prompt, system=None, *, json_mode=False, num_predict=500, temperatu
     except ValueError:
         body = {}
     if response.status_code != 200 or body.get("error"):
-        raise OllamaError("bad_response", f"Ollama error: {body.get('error') or response.status_code}")
+        raise OllamaError("bad_response", f"Ollama reported a problem: {str(body.get('error') or response.status_code)[:200]}")
     text = (body.get("response") or "").strip()
     if not text:
         raise OllamaError("bad_response", "The language model returned an empty answer")
@@ -77,7 +78,10 @@ def extract_json(text):
     start = text.find("{")
     if start == -1:
         raise ValueError("no JSON object in the model's reply")
-    value, _ = json.JSONDecoder().raw_decode(text[start:])
+    try:
+        value, _ = json.JSONDecoder().raw_decode(text[start:])
+    except ValueError:
+        raise ValueError("the model's reply is not valid JSON") from None
     if not isinstance(value, dict):
         raise ValueError("the model's reply is not a JSON object")
     return value

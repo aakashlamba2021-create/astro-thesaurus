@@ -15,6 +15,7 @@ import threading
 
 import config
 import grounding
+from errors import describe
 from intent_parser import (UnsupportedTransfer, answer_with_rag, parse_intent, parse_intent_rules,
                            physical_transfer, transfer_endpoints, unknown_intent)
 from ollama_client import OllamaError
@@ -130,8 +131,7 @@ def answer(message, always_plot_body=False):
     try:
         return _answer(message, always_plot_body)
     except Exception as exc:
-        log.exception("Chat failed")
-        return _reply(f"Error: {exc}", "none")
+        return _reply(describe(exc, "Sorry, this question could not be answered."), "none")
 
 
 def _answer(message, always_plot_body):
@@ -160,8 +160,7 @@ def _answer(message, always_plot_body):
             with _plot_lock:
                 plot = calc["plot"]()
         except Exception as exc:
-            log.exception("Plot failed")
-            notes.append(f"The plot could not be drawn ({exc}).")
+            notes.append(describe(exc, "The plot could not be drawn."))
 
     common = {"plot": plot, "data": calc["data"] if calc else None, "intent": intent,
               "sim_prompt": message if _SIM_RE.search(message) else None, "notes": notes}
