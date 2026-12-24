@@ -78,10 +78,23 @@ COLOR GUIDE:
 - Black hole: "#220022"    Moon: "#cccccc"        Comet: "#aaddff"
 """
 
+def _to_space(p, q, node, periapsis, inclination):
+    """Orbital plane (p towards periapsis) -> x, y, z."""
+    u = p * math.cos(periapsis) - q * math.sin(periapsis)
+    w = p * math.sin(periapsis) + q * math.cos(periapsis)
+    return (u * math.cos(node) - w * math.sin(node) * math.cos(inclination),
+            u * math.sin(node) + w * math.cos(node) * math.cos(inclination),
+            w * math.sin(inclination))
+
+
 def resolve_orbits(scenario: dict) -> dict:
     """
     Replace each body's "orbit" (a, e, around) by the position and velocity at
     periapsis. Bodies without one keep their coordinates. Raises ScenarioError.
+
+    The editor also gives directions, all in degrees: node_deg (longitude of the
+    ascending node), periapsis_deg (argument of periapsis) and anomaly_deg (true
+    anomaly, the position along the orbit).
     """
     raw = scenario.get("bodies") if isinstance(scenario, dict) else None
     if not isinstance(raw, list) or not all(isinstance(b, dict) for b in raw):
@@ -118,13 +131,18 @@ def resolve_orbits(scenario: dict) -> dict:
                 raise ScenarioError(f"{names[i]}: the orbit has no semi-major axis a")
             inc = math.radians(_number(orbit.get("inclination_deg"), 0.0, f"{names[i]}: inclination", -360, 360))
             mu = G_REBOUND * (centre["mass"] + masses[i])
-            # Directions are spread by the golden angle so bodies do not start lined up
-            angle, r = math.radians(137.508 * i), a * (1 - e)
-            v = math.sqrt(mu / a * (1 + e) / (1 - e))
-            body.update(x=centre["x"] + r * math.cos(angle), y=centre["y"] + r * math.sin(angle),
-                        z=centre["z"], vx=centre["vx"] - v * math.sin(angle) * math.cos(inc),
-                        vy=centre["vy"] + v * math.cos(angle) * math.cos(inc),
-                        vz=centre["vz"] + v * math.sin(inc))
+            # Without a direction, bodies are spread by the golden angle so they do not start lined up
+            node, peri, anomaly = (
+                math.radians(_number(orbit.get(key), default, f"{names[i]}: {label}", -360, 360))
+                for key, default, label in (("node_deg", math.degrees(math.radians(137.508 * i) % math.tau), "node"),
+                                            ("periapsis_deg", 0.0, "argument of periapsis"),
+                                            ("anomaly_deg", 0.0, "position on the orbit")))
+            r, k = a * (1 - e * e) / (1 + e * math.cos(anomaly)), math.sqrt(mu / (a * (1 - e * e)))
+            in_plane = ((r * math.cos(anomaly), r * math.sin(anomaly)),
+                        (-k * math.sin(anomaly), k * (e + math.cos(anomaly))))
+            (x, y, z), (vx, vy, vz) = (_to_space(p, q, node, peri, inc) for p, q in in_plane)
+            body.update(x=centre["x"] + x, y=centre["y"] + y, z=centre["z"] + z,
+                        vx=centre["vx"] + vx, vy=centre["vy"] + vy, vz=centre["vz"] + vz)
             periods.append(2 * math.pi * math.sqrt(a ** 3 / mu))
             active.discard(i)
         else:

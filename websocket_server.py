@@ -51,6 +51,7 @@ MAX_WS_MESSAGE_CHARS = 200_000
 # Refused by the WebSocket library before the message is in memory. A character
 # takes up to 4 bytes, so every message within MAX_WS_MESSAGE_CHARS gets through.
 MAX_WS_MESSAGE_BYTES = 4 * MAX_WS_MESSAGE_CHARS
+SAMPLE_SECONDS = 0.1                        # chart data at most this often
 MAX_QUEUED_MESSAGES = 32                    # per connection; a faster client has to wait
 NOTHING_RUNNING = "Nothing is running"      # the page looks for this text
 
@@ -159,6 +160,8 @@ class SimulationSession:
         self.preparing = 0          # start requests occupying a thread
         self.waiting = None         # newest start request without a thread yet
         self.tasks = set()
+        self.start_paused = False
+        self.next_sample = 0.0      # when the next frame with chart data is due
         self.checking = None        # number of the start whose accuracy is being checked
 
     async def send(self, kind, **fields):
@@ -254,7 +257,7 @@ class SimulationSession:
         elif action == "reset":
             self.playing = False
             self.engine.reset()
-            await self.send("frame", data=self.engine.get_frame())
+            await self.send("frame", data=self._with_sample(self.engine, self.engine.get_frame()))
             await self.send("status", message="Reset")
 
         elif action == "set_speed":
@@ -290,11 +293,17 @@ class SimulationSession:
         self.fps = _finite(msg.get("fps", 30), "fps", 1, 60)
         self.steps_per_frame = max(1, round(
             _finite(msg.get("steps_per_frame", 2), "steps_per_frame", 1, 100)))
+        date, paused = msg.get("date"), msg.get("paused", False)
+        if date is not None:
+            simulation_service.parse_date(date)         # refused before anything is stopped
+        if not isinstance(paused, bool):
+            raise UserError("paused must be true or false")
+        self.start_paused = paused
         self.playing = False
         self.engine = None
         self.loading += 1
         await self.send("status", message=f"Generating scenario: {prompt}")
-        self.waiting = (self.loading, prompt, msg.get("custom_bodies"))
+        self.waiting = (self.loading, prompt, msg.get("custom_bodies"), *([date] if date else []))
         self._prepare_waiting()
 
     def _prepare_waiting(self):
@@ -303,10 +312,13 @@ class SimulationSession:
             self.preparing += 1
             self._background(self._prepare(*request))
 
-    async def _prepare(self, number, prompt, custom_bodies):
+    async def _prepare(self, number, *request):
         try:
             result = await asyncio.get_running_loop().run_in_executor(
-                _PREPARE_POOL, simulation_service.prepare, prompt, custom_bodies)
+                _PREPARE_POOL, simulation_service.prepare, *request)
+        except Exception as exc:
+            result = {"ok": False, "error": describe(exc, "The simulation could not be started.")}
+        try:
             self.inbox.put_nowait(("loaded", number, result))
         finally:
             self.preparing -= 1
@@ -345,15 +357,31 @@ class SimulationSession:
             "notices":     result["notices"],
             "orbits":      result.get("orbits", []),
             "modifications": result.get("modifications", []),
+            "paused":      self.start_paused,
         }
         await self.send("scenario", source=result.get("source", "ai"), data=data)
-        await self.send("frame", data=result["frame"])
-        self.playing = True
+        await self.send("frame", data=self._with_sample(engine, result["frame"]))
+        self.playing = not self.start_paused
         self.next_frame = time.monotonic() + 1.0 / self.fps
+
+    def _with_sample(self, engine, frame):
+        """
+        Adds the chart data ("sample") to a frame. Elements take longer to
+        compute for many bodies, so samples may use at most 5% of the time.
+        """
+        started = time.monotonic()
+        frame["sample"] = engine.get_sample()
+        now = time.monotonic()
+        self.next_sample = now + max(SAMPLE_SECONDS, 20 * (now - started))
+        return frame
+
+    def _advance(self, engine):
+        frame = engine.step(self.steps_per_frame)
+        return self._with_sample(engine, frame) if time.monotonic() >= self.next_sample else frame
 
     async def _send_next_frame(self):
         try:
-            frame = await asyncio.to_thread(self.engine.step, self.steps_per_frame)
+            frame = await asyncio.to_thread(self._advance, self.engine)
         except Exception as exc:
             self.playing = False
             await self.send("error", message="Simulation error: " + describe(
@@ -372,7 +400,10 @@ async def websocket_sim(websocket: WebSocket):
     Protocol:
       CLIENT → SERVER: JSON with action
         {"action": "start", "prompt": "hot jupiter system", "fps": 30, "steps_per_frame": 2}
-             optional "custom_bodies": [{name, mass, x, y, vx, vy, ...}]
+             optional "custom_bodies": [{name, mass, x, y, vx, vy, ...}], or with "orbit":
+                 {around, a, e, inclination_deg, node_deg, periapsis_deg, anomaly_deg}
+             optional "date": "1969-07-20" or "1969-07-20T20:17" (UTC), for real planet positions
+             optional "paused": true to show the starting positions only
         {"action": "pause"}
         {"action": "resume"}
         {"action": "reset"}
@@ -383,8 +414,9 @@ async def websocket_sim(websocket: WebSocket):
 
       SERVER → CLIENT:
         {"type": "scenario", "source": "...", "data": {name, description, N, integrator, scale,
-             bodies_meta[], units, data_source, notices[], orbits[], modifications[]}}
-        {"type": "frame",    "data": {t, N, bodies[], energy_drift, collision, events[]?}}
+             bodies_meta[], units, data_source, notices[], orbits[], modifications[], paused}}
+        {"type": "frame",    "data": {t, N, bodies[], energy_drift, collision, events[]?, sample?}}
+             sample, about 10 times a second: {momentum_drift, elements[]} for charts and export
         {"type": "elements", "data": [...]}
         {"type": "accuracy", "data": {...}}
         {"type": "error",    "message": "..."}      the connection stays open
@@ -501,17 +533,22 @@ def _accuracy_check(years):
 
 
 @app.get("/api/horizons")
-async def horizons_scenario():
+async def horizons_scenario(date: str | None = Query(None, max_length=20)):
     """
-    Return a scenario dict built from live NASA JPL Horizons data.
-    REBOUND fetches actual positions/velocities for the current time.
+    Return a scenario dict built from NASA JPL Horizons data.
+
+    ?date=1969-07-20 or 1969-07-20T20:17 (UTC) — default: now
     """
-    return await _run_slow(_horizons_scenario)
-
-
-def _horizons_scenario():
     try:
-        engine = simulation_service.load_horizons(simulation_service.SOLAR_SYSTEM_BODIES)
+        jd = simulation_service.parse_date(date) if date else None
+    except UserError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=422)
+    return await _run_slow(_horizons_scenario, jd)
+
+
+def _horizons_scenario(jd=None):
+    try:
+        engine = simulation_service.load_horizons(simulation_service.SOLAR_SYSTEM_BODIES, jd=jd)
         from rebound_engine import tdb_to_iso
         epoch = tdb_to_iso(engine._epoch_jd) + " UTC"
         frame = engine.get_frame()
@@ -520,7 +557,7 @@ def _horizons_scenario():
         return {
             "ok": True,
             "scenario": {
-                "name":        "Solar System — Live NASA Data",
+                "name":        "Solar System — " + ("NASA Data" if jd else "Live NASA Data"),
                 "description": f"Real positions from NASA JPL Horizons ({epoch})",
                 "units":       "solar",
                 "integrator":  "ias15",

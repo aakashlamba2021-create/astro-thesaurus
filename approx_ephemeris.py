@@ -35,7 +35,13 @@ _ELEMENTS = {
 _MASS = {"Mercury": 1.6601e-7, "Venus": 2.4478e-6, "Earth": 3.0404e-6, "Mars": 3.2272e-7,
          "Jupiter": 9.5479e-4, "Saturn": 2.8589e-4, "Uranus": 4.3662e-5, "Neptune": 5.1514e-5}
 
+FIRST_YEAR, LAST_YEAR = 1800, 2050
 SUPPORTED = ("Sun",) + tuple(_ELEMENTS)
+
+
+def covers(jd):
+    """True if the elements are valid at this Julian date."""
+    return FIRST_YEAR <= 2000 + (jd - 2451545.0) / 365.2425 <= LAST_YEAR + 1
 
 
 def heliocentric_state(name, jd):

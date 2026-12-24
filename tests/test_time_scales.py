@@ -1,5 +1,6 @@
 """UTC (people) and TDB (NASA Horizons). No network needed, except where marked."""
 import datetime
+import math
 
 import pytest
 
@@ -58,7 +59,6 @@ def test_displayed_time_is_utc():
 @pytest.mark.network
 def test_horizons_agrees_that_utc_noon_is_this_tdb_date():
     """Mercury at a UTC time, asked for as UT and as our TDB date, is within 100 m."""
-    import math
     import urllib.parse
     import urllib.request
 
@@ -72,3 +72,14 @@ def test_horizons_agrees_that_utc_noon_is_this_tdb_date():
     right = mercury(jd, "UT")
     assert math.dist(right, mercury(utc_to_tdb(jd), "TDB")) < 0.1
     assert math.dist(right, mercury(jd, "TDB")) > 1000         # km; what v2.1 used
+
+
+@pytest.mark.network
+def test_great_conjunction_of_2020():
+    """Jupiter and Saturn were 6.1 arcminutes apart in the sky at 18:20 UTC (geometric positions)."""
+    result = simulation_service.prepare("solar system", None, "2020-12-21T18:20")
+    assert result["data_source"]["kind"] == "horizons", result
+    at = {b["name"]: [b[k] for k in "xyz"] for b in result["frame"]["bodies"]}
+    jupiter, saturn = ([p - q for p, q in zip(at[n], at["Earth"])] for n in ("Jupiter", "Saturn"))
+    cosine = sum(p * q for p, q in zip(jupiter, saturn)) / math.hypot(*jupiter) / math.hypot(*saturn)
+    assert math.degrees(math.acos(cosine)) * 60 == pytest.approx(6.1, abs=0.2)

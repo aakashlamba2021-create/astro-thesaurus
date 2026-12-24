@@ -63,7 +63,8 @@ def test_gravity_cannot_be_off_everywhere():
         normalize_scenario({"bodies": [{**STAR, "gravity": False}, {**PLANET, "gravity": False}]})
 
 
-@pytest.mark.parametrize("value", ["x" * 100_000, [1] * 50_000, 10 ** 400, float("inf"), "1e999"])
+@pytest.mark.parametrize("value", ["x" * 100_000, [1] * 50_000, 10 ** 400, float("inf"), "1e999"],
+                         ids=["text", "list", "integer", "infinite", "overflow"])      # short, for Windows
 def test_a_bad_value_is_not_repeated_at_length(value):
     with pytest.raises(ScenarioError) as caught:
         normalize_scenario({"bodies": [{**STAR, "mass": value}]})

@@ -30,6 +30,7 @@ from time_scales import J2000_JD, datetime_to_jd, tdb_to_utc, utc_to_tdb
 
 log = logging.getLogger(__name__)
 
+HORIZONS_RETRY_SECONDS = 1.0
 DAYS_PER_YEAR = 365.25          # REBOUND's 'yr' is the Julian year
 MAX_STEP_SECONDS = 5.0          # wall-clock budget for one step() call
 FIXED_STEP_INTEGRATORS = ("whfast", "leapfrog", "saba", "mercurius")
@@ -89,6 +90,11 @@ _horizons_cache = {}
 _horizons_lock = threading.Lock()
 
 
+def _download(sim, name, jd):
+    with contextlib.redirect_stdout(io.StringIO()):       # REBOUND prints progress
+        sim.add(name, date=f"JD{jd:.8f}")
+
+
 def add_from_horizons(sim, name: str, jd: float):
     """
     Add a body at an EXPLICIT epoch. `jd` is a TDB Julian date, as Horizons expects.
@@ -106,8 +112,12 @@ def add_from_horizons(sim, name: str, jd: float):
             known = _horizons_cache.get(key)    # perhaps downloaded while waiting
             if known is None:
                 try:
-                    with contextlib.redirect_stdout(io.StringIO()):   # REBOUND prints progress
-                        sim.add(name, date=f"JD{jd:.8f}")
+                    try:
+                        _download(sim, name, jd)
+                    except Exception as exc:      # Horizons answers 503 when it is briefly busy
+                        log.info("Horizons request for %r is repeated: %s", name, exc.__cause__ or exc)
+                        time.sleep(HORIZONS_RETRY_SECONDS)
+                        _download(sim, name, jd)
                 except Exception as exc:
                     log.warning("Horizons request for %r failed: %s (%s)", name, exc, exc.__cause__)
                     raise HorizonsError(f"NASA JPL Horizons did not return a position for {name}. "
@@ -692,6 +702,12 @@ class ReboundEngine:
         if self._events:
             frame["events"], self._events = self._events, []
         return frame
+
+    def get_sample(self) -> dict:
+        """What the charts and the data export need besides the frame itself."""
+        drift = self.angular_momentum_drift()
+        return {"momentum_drift": None if drift is None else _sig(drift, 4),
+                "elements": self.get_orbital_elements()}
 
     def _body_dicts(self):
         return [{"mass": p.m, "x": p.x, "y": p.y, "z": p.z,
