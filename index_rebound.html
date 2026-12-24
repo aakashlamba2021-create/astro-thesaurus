@@ -6,55 +6,43 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ASTRO THESAURUS — REBOUND Engine</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500&display=swap');
 
     /* ══════════════════════════════════════
        DESIGN TOKENS
-       One confident accent (cyan) + a gold
-       counterpart for the analytic/plot view,
-       green for live status, red for danger.
-       Surfaces step from bg → surface → raised,
-       borders are quiet hairlines, glow is used
-       sparingly as an accent rather than everywhere.
+       The interface is near-neutral. Strong colour is kept for the
+       bodies, the data and the warnings, so it always means something.
     ══════════════════════════════════════ */
     :root {
-      --bg: #05070d;
-      --surface: #0a0e18;
-      --surface-2: #0d1220;
-      --raised: #131a2c;
-      --border: rgba(255, 255, 255, 0.08);
-      --border-strong: rgba(255, 255, 255, 0.16);
-      --border-accent: rgba(45, 212, 219, 0.28);
+      --bg: #07090d;
+      --surface: #0d1015;
+      --surface-2: #0d1015;
+      --raised: #1d222b;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.17);
+      --border-accent: rgba(255, 255, 255, 0.17);
 
-      --accent: #2dd4db;
-      --accent-soft: rgba(45, 212, 219, 0.12);
-      --accent-2: #7c8fff;
-      --gold: #f5b642;
-      --gold-soft: rgba(245, 182, 66, 0.12);
-      --green: #3ddc8a;
-      --red: #ff6470;
-      --red-soft: rgba(255, 100, 112, 0.12);
+      --accent: #eceef1;
+      --accent-soft: rgba(255, 255, 255, 0.07);
+      --accent-2: #aeb5c0;
+      --link: #8cc8d8;
+      --gold: #e8b45a;
+      --gold-soft: rgba(232, 180, 90, 0.1);
+      --green: #7fc8a0;
+      --red: #f0806f;
+      --red-soft: rgba(240, 128, 111, 0.1);
 
-      --text: #eef2fb;
-      --text-dim: #9aa4bd;
-      --text-faint: #7f8aa6;
-      --bright: #ffffff;
+      --text: #eceef1;
+      --text-dim: #aeb5c0;
+      --text-faint: #8a92a0;
+      --bright: #eceef1;
 
-      /* legacy aliases kept so nothing downstream breaks */
-      --void: var(--bg);
-      --panel: var(--surface);
-      --panel2: var(--surface-2);
-      --border-teal: var(--border-accent);
-      --pulse: var(--accent);
-      --teal: var(--accent);
-      --nova: var(--red);
-      --dim: var(--text-dim);
-      --hl-bg: var(--surface-2);
-      --hl-border: var(--accent);
+      --sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      --data: 'IBM Plex Sans Condensed', 'IBM Plex Sans', system-ui, sans-serif;
 
       --r-sm: 6px;
-      --r-md: 10px;
-      --r-lg: 16px;
+      --r-md: 8px;
+      --r-lg: 12px;
     }
 
     *,
@@ -71,7 +59,7 @@
       height: 100%;
       background: var(--bg);
       color: var(--text);
-      font-family: 'Space Grotesk', sans-serif;
+      font-family: var(--sans);
       overflow: hidden;
       -webkit-font-smoothing: antialiased;
     }
@@ -171,16 +159,16 @@
     }
 
     .logo-name {
-      font-family: 'Orbitron', sans-serif;
+      font-family: var(--sans);
       font-size: 15px;
       font-weight: 800;
-      letter-spacing: 2px;
+      letter-spacing: 0;
       color: var(--bright);
     }
 
     .logo-sub {
-      font-size: 9.5px;
-      letter-spacing: 1px;
+      font-size: 12px;
+      letter-spacing: 0;
       color: var(--text-faint);
       font-weight: 500;
       margin-top: 1px;
@@ -197,11 +185,11 @@
     }
 
     .sim-bar-tag {
-      font-family: 'Orbitron', sans-serif;
-      font-size: 8.5px;
-      letter-spacing: 1.5px;
+      font-family: var(--sans);
+      font-size: 12px;
+      letter-spacing: 0;
       color: var(--accent);
-      text-transform: uppercase;
+      
       white-space: nowrap;
       padding: 5px 10px;
       border: 1px solid var(--border-accent);
@@ -221,7 +209,7 @@
       border: 1px solid var(--border);
       border-radius: var(--r-sm);
       color: var(--bright);
-      font-family: 'Space Grotesk', sans-serif;
+      font-family: var(--sans);
       font-size: 13px;
       outline: none;
       transition: border-color .2s, box-shadow .2s;
@@ -247,7 +235,7 @@
       background: var(--accent);
       border: none;
       border-radius: var(--r-sm);
-      color: #04202a;
+      color: #0b0d11;
       font-size: 13px;
       font-weight: 900;
       cursor: pointer;
@@ -286,14 +274,14 @@
 
     .hs-l {
       display: block;
-      font-size: 8px;
-      letter-spacing: 1.5px;
+      font-size: 12px;
+      letter-spacing: 0;
       color: var(--text-faint);
-      text-transform: uppercase;
+      
     }
 
     .hs-v {
-      font-family: 'Orbitron', sans-serif;
+      font-family: var(--sans);
       font-size: 12px;
       color: var(--text);
       font-weight: 700;
@@ -331,10 +319,10 @@
     }
 
     .pill-t {
-      font-size: 9px;
-      letter-spacing: 1px;
+      font-size: 12px;
+      letter-spacing: 0;
       color: var(--green);
-      text-transform: uppercase;
+      
       font-weight: 600;
     }
 
@@ -356,12 +344,12 @@
     }
 
     .sec-hdr-title {
-      font-family: 'Orbitron', sans-serif;
-      font-size: 10px;
+      font-family: var(--sans);
+      font-size: 12px;
       font-weight: 700;
-      letter-spacing: 2px;
+      letter-spacing: 0;
       color: var(--accent);
-      text-transform: uppercase;
+      
       display: flex;
       align-items: center;
       gap: 8px;
@@ -381,9 +369,9 @@
     }
 
     .sec-hdr-badge {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 9px;
-      letter-spacing: 0.5px;
+      font-family: var(--sans);
+      font-size: 12px;
+      letter-spacing: 0;
       color: var(--accent);
       padding: 4px 10px;
       border: 1px solid var(--border-accent);
@@ -428,11 +416,11 @@
       border-radius: var(--r-sm);
       background: var(--raised);
       color: var(--text-dim);
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 10.5px;
+      font-family: var(--sans);
+      font-size: 12px;
       cursor: pointer;
       transition: all .15s;
-      letter-spacing: 0.3px;
+      letter-spacing: 0;
       white-space: nowrap;
     }
 
@@ -477,16 +465,16 @@
     }
 
     .sl-lbl-s {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 10px;
+      font-family: var(--sans);
+      font-size: 12px;
       color: var(--text-dim);
-      letter-spacing: 0.5px;
+      letter-spacing: 0;
       white-space: nowrap;
     }
 
     .sl-val {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 10px;
+      font-family: var(--sans);
+      font-size: 12px;
       color: var(--accent);
       min-width: 26px;
       font-weight: 600;
@@ -502,9 +490,9 @@
     /* Status bar — always fully visible */
     #status-bar {
       padding: 7px 16px;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 10.5px;
-      letter-spacing: 0.2px;
+      font-family: var(--sans);
+      font-size: 12px;
+      letter-spacing: 0;
       color: var(--text-dim);
       /* high contrast, no focus needed */
       border-bottom: 1px solid var(--border);
@@ -521,7 +509,7 @@
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: var(--dim);
+      background: var(--text-dim);
       flex-shrink: 0;
     }
 
@@ -531,8 +519,8 @@
     }
 
     #status-dot.err {
-      background: var(--nova);
-      box-shadow: 0 0 8px var(--nova);
+      background: var(--red);
+      box-shadow: 0 0 8px var(--red);
     }
 
     #status-dot.spin {
@@ -550,10 +538,10 @@
 
     .vtab {
       padding: 0 18px;
-      font-family: 'Orbitron', sans-serif;
-      font-size: 9.5px;
+      font-family: var(--sans);
+      font-size: 12px;
       font-weight: 600;
-      letter-spacing: 1px;
+      letter-spacing: 0;
       border: none;
       border-right: 1px solid var(--border);
       background: transparent;
@@ -650,11 +638,11 @@
 
     .cv-hud {
       position: absolute;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 9.5px;
-      letter-spacing: 0.5px;
+      font-family: var(--sans);
+      font-size: 12px;
+      letter-spacing: 0;
       color: var(--text-faint);
-      text-transform: uppercase;
+      
       line-height: 1.9;
       pointer-events: none;
     }
@@ -680,11 +668,11 @@
       bottom: 44px;
       left: 50%;
       transform: translateX(-50%);
-      font-family: 'Orbitron', sans-serif;
+      font-family: var(--sans);
       font-size: 28px;
       font-weight: 900;
       color: rgba(255, 255, 255, 0.018);
-      letter-spacing: 8px;
+      letter-spacing: 0;
       white-space: nowrap;
       pointer-events: none;
     }
@@ -699,20 +687,20 @@
     }
 
     .es-title {
-      font-family: 'Orbitron', sans-serif;
+      font-family: var(--sans);
       font-size: 24px;
       font-weight: 800;
-      letter-spacing: 4px;
-      text-transform: uppercase;
+      letter-spacing: 0;
+      
       margin-bottom: 14px;
       color: var(--text);
       text-shadow: 0 0 30px rgba(45, 212, 219, 0.25);
     }
 
     .es-txt {
-      font-family: 'Space Grotesk', sans-serif;
+      font-family: var(--sans);
       font-size: 12.5px;
-      letter-spacing: 0.3px;
+      letter-spacing: 0;
       color: var(--text-dim);
       line-height: 1.9;
     }
@@ -750,11 +738,11 @@
     }
 
     .pe-title {
-      font-family: 'Orbitron', sans-serif;
+      font-family: var(--sans);
       font-size: 24px;
       font-weight: 800;
-      letter-spacing: 4px;
-      text-transform: uppercase;
+      letter-spacing: 0;
+      
       margin-bottom: 14px;
       color: var(--text);
       text-shadow: 0 0 30px rgba(245, 182, 66, 0.25);
@@ -770,9 +758,9 @@
     }
 
     .pe-txt {
-      font-family: 'Space Grotesk', sans-serif;
+      font-family: var(--sans);
       font-size: 12.5px;
-      letter-spacing: 0.3px;
+      letter-spacing: 0;
       color: var(--text-dim);
       line-height: 1.9;
     }
@@ -845,10 +833,10 @@
     }
 
     .wc-title {
-      font-family: 'Orbitron', sans-serif;
-      font-size: 10.5px;
+      font-family: var(--sans);
+      font-size: 12px;
       font-weight: 700;
-      letter-spacing: 1px;
+      letter-spacing: 0;
       color: var(--accent);
       margin-bottom: 8px;
     }
@@ -868,14 +856,14 @@
 
     .wce {
       padding: 8px 11px;
-      font-size: 11.5px;
+      font-size: 12px;
       border: 1px solid var(--border);
       border-radius: var(--r-sm);
       color: var(--text-dim);
       cursor: pointer;
       transition: all .15s;
       background: var(--raised);
-      font-family: 'JetBrains Mono', monospace;
+      font-family: var(--sans);
     }
 
     .wce:hover {
@@ -931,9 +919,9 @@
       position: absolute;
       top: -9px;
       left: 8px;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 8.5px;
-      letter-spacing: 1px;
+      font-family: var(--sans);
+      font-size: 12px;
+      letter-spacing: 0;
       color: var(--accent);
       background: var(--surface-2);
       padding: 2px 7px;
@@ -943,15 +931,15 @@
 
     .msg-sys {
       align-self: center;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 9.5px;
-      letter-spacing: 1px;
+      font-family: var(--sans);
+      font-size: 12px;
+      letter-spacing: 0;
       color: var(--text-dim);
       padding: 3px 10px;
       border: 1px solid var(--border);
       border-radius: 10px;
       background: var(--raised);
-      text-transform: uppercase;
+      
     }
 
     .msg-err {
@@ -976,7 +964,7 @@
       width: 100%;
       border-collapse: collapse;
       margin-top: 8px;
-      font-size: 11px;
+      font-size: 12px;
     }
 
     .dtable td {
@@ -991,7 +979,7 @@
     .dtable td:last-child {
       color: var(--accent);
       text-align: right;
-      font-family: 'JetBrains Mono', monospace;
+      font-family: var(--sans);
     }
 
     .typing {
@@ -1040,9 +1028,9 @@
       gap: 6px;
       margin-top: 9px;
       padding: 6px 11px;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 9.5px;
-      letter-spacing: 0.5px;
+      font-family: var(--sans);
+      font-size: 12px;
+      letter-spacing: 0;
       background: var(--gold-soft);
       border: 1px solid rgba(245, 182, 66, 0.3);
       border-radius: var(--r-sm);
@@ -1056,7 +1044,7 @@
     }
 
     .btn-replay-icon {
-      font-size: 10px;
+      font-size: 12px;
     }
 
     /* Input area */
@@ -1104,11 +1092,11 @@
     }
 
     .api-lbl {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 10px;
-      letter-spacing: 0.3px;
+      font-family: var(--sans);
+      font-size: 12px;
+      letter-spacing: 0;
       color: var(--text-dim);
-      text-transform: uppercase;
+      
     }
 
     .inp-row {
@@ -1123,7 +1111,7 @@
       border: 1px solid var(--border);
       border-radius: var(--r-sm);
       color: var(--bright);
-      font-family: 'Space Grotesk', sans-serif;
+      font-family: var(--sans);
       font-size: 13px;
       padding: 10px 12px;
       resize: none;
@@ -1151,7 +1139,7 @@
       background: var(--accent);
       border: none;
       border-radius: var(--r-sm);
-      color: #04202a;
+      color: #0b0d11;
       font-size: 15px;
       cursor: pointer;
       display: flex;
@@ -1179,9 +1167,9 @@
       border: 1px solid var(--border-accent);
       border-radius: var(--r-sm);
       color: var(--accent);
-      font-size: 10.5px;
-      font-family: 'JetBrains Mono', monospace;
-      letter-spacing: 0.3px;
+      font-size: 12px;
+      font-family: var(--sans);
+      letter-spacing: 0;
       cursor: pointer;
       transition: all .15s;
       white-space: nowrap;
@@ -1197,9 +1185,9 @@
       border: 1px solid rgba(124, 143, 255, 0.3);
       border-radius: var(--r-sm);
       color: var(--accent-2);
-      font-size: 10.5px;
-      font-family: 'JetBrains Mono', monospace;
-      letter-spacing: 0.3px;
+      font-size: 12px;
+      font-family: var(--sans);
+      letter-spacing: 0;
       cursor: pointer;
       transition: all .15s;
       white-space: nowrap;
@@ -1237,9 +1225,9 @@
       border: 1px solid rgba(255, 100, 112, 0.3);
       border-radius: var(--r-sm);
       color: var(--red);
-      font-size: 10.5px;
-      font-family: 'JetBrains Mono', monospace;
-      letter-spacing: 0.3px;
+      font-size: 12px;
+      font-family: var(--sans);
+      letter-spacing: 0;
       cursor: pointer;
       transition: all .15s;
       white-space: nowrap;
@@ -1277,10 +1265,10 @@
       background: rgba(255, 60, 74, 0.9);
       border: 1px solid rgba(255, 120, 130, 0.6);
       border-radius: var(--r-sm);
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 10px;
+      font-family: var(--sans);
+      font-size: 12px;
       color: #fff;
-      letter-spacing: 1.5px;
+      letter-spacing: 0;
       animation: recpulse 1s ease-in-out infinite;
       pointer-events: none;
     }
@@ -1299,8 +1287,8 @@
       border-radius: var(--r-md);
       padding: 10px 13px;
       min-width: 170px;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 11px;
+      font-family: var(--sans);
+      font-size: 12px;
       color: var(--text);
       box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
       display: none;
@@ -1308,10 +1296,10 @@
     }
 
     #body-tooltip .tt-name {
-      font-family: 'Orbitron', sans-serif;
-      font-size: 11px;
+      font-family: var(--sans);
+      font-size: 12px;
       color: var(--accent);
-      letter-spacing: 1px;
+      letter-spacing: 0;
       margin-bottom: 5px;
     }
 
@@ -1360,10 +1348,10 @@
     }
 
     .eg-title {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 9px;
+      font-family: var(--sans);
+      font-size: 12px;
       color: var(--text-faint);
-      letter-spacing: 1.5px;
+      letter-spacing: 0;
       margin-bottom: 5px;
     }
 
@@ -1377,8 +1365,8 @@
       bottom: 12px;
       right: 12px;
       z-index: 10;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 9px;
+      font-family: var(--sans);
+      font-size: 12px;
       color: var(--text-faint);
       opacity: .55;
       pointer-events: none;
@@ -1393,9 +1381,9 @@
       border: 1px solid rgba(124, 143, 255, 0.25);
       border-radius: var(--r-sm);
       color: var(--accent-2);
-      font-size: 10.5px;
-      font-family: 'JetBrains Mono', monospace;
-      letter-spacing: 0.3px;
+      font-size: 12px;
+      font-family: var(--sans);
+      letter-spacing: 0;
       cursor: pointer;
       transition: all .15s;
     }
@@ -1412,7 +1400,7 @@
 
     /* ====== DATA SOURCE NOTES AND ANSWER SOURCES ====== */
     .msg-note {
-      font-size: 11.5px;
+      font-size: 12px;
       line-height: 1.6;
       color: var(--text-dim);
       padding: 9px 12px;
@@ -1439,7 +1427,7 @@
       margin-top: 10px;
       padding-top: 8px;
       border-top: 1px solid var(--border);
-      font-size: 11px;
+      font-size: 12px;
       line-height: 1.6;
       color: var(--text-dim);
     }
@@ -1493,8 +1481,8 @@
       border-radius: var(--r-sm);
       color: var(--text);
       color-scheme: dark;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 11px;
+      font-family: var(--sans);
+      font-size: 12px;
     }
 
     .field:focus {
@@ -1505,8 +1493,8 @@
       display: flex;
       align-items: center;
       gap: 6px;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 10.5px;
+      font-family: var(--sans);
+      font-size: 12px;
       color: var(--text-dim);
       cursor: pointer;
     }
@@ -1567,7 +1555,7 @@
       display: flex;
       flex-direction: column;
       gap: 3px;
-      font-size: 10.5px;
+      font-size: 12px;
       color: var(--text-dim);
     }
 
@@ -1632,7 +1620,7 @@
     }
 
     .chart-note {
-      font-size: 11px;
+      font-size: 12px;
       color: var(--text-dim);
     }
 
@@ -1641,12 +1629,12 @@
       flex-wrap: wrap;
       gap: 3px 14px;
       margin: 5px 0;
-      font-size: 11px;
+      font-size: 12px;
       color: var(--text-dim);
     }
 
     .chart-legend b {
-      font-family: 'JetBrains Mono', monospace;
+      font-family: var(--sans);
       font-weight: 500;
       color: var(--bright);
     }
@@ -1783,6 +1771,101 @@
         touch-action: none;
       }
     }
+
+    /* ====== ICONS ======
+       Drawn as masks, so a button's text stays plain text for scripts and screen readers */
+    .btn,
+    .btn-nasa,
+    .btn-screenshot,
+    .btn-record {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn::before,
+    .btn-nasa::before,
+    .btn-screenshot::before,
+    .btn-record::before {
+      content: '';
+      display: none;
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      background: currentColor;
+      -webkit-mask: var(--icon) center / contain no-repeat;
+      mask: var(--icon) center / contain no-repeat;
+    }
+
+    #btn-pause::before {
+      display: block;
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 3l8 5-8 5z'/%3E%3C/svg%3E");
+    }
+
+    #btn-pause.on::before {
+      display: block;
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 3v10M10.5 3v10'/%3E%3C/svg%3E");
+    }
+
+    #btn-reset::before {
+      display: block;
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8a5 5 0 1 0 1.6-3.7M3 2.5v3h3'/%3E%3C/svg%3E");
+    }
+
+    #btn-date::before {
+      display: block;
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2.5v3M10.5 2.5v3'/%3E%3C/svg%3E");
+    }
+
+    #btn-screenshot::before {
+      display: block;
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 5h3l1-1.5h4L11 5h3v8H2z'/%3E%3Ccircle cx='8' cy='8.8' r='2.3'/%3E%3C/svg%3E");
+    }
+
+    #btn-record::before {
+      display: block;
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='5.5'/%3E%3Ccircle cx='8' cy='8' r='1.5'/%3E%3C/svg%3E");
+    }
+
+    #btn-record.recording::before {
+      display: block;
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 4.5h7v7h-7z'/%3E%3C/svg%3E");
+    }
+
+    #btn-editor::before {
+      display: block;
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 3v10M3 8h10'/%3E%3C/svg%3E");
+    }
+
+    #btn-export-csv::before {
+      display: block;
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.5v7M5 7l3 3 3-3M3 13h10'/%3E%3C/svg%3E");
+    }
+
+    #btn-export-json::before {
+      display: block;
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.5v7M5 7l3 3 3-3M3 13h10'/%3E%3C/svg%3E");
+    }
+
+    #editor-add::before {
+      display: block;
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 3v10M3 8h10'/%3E%3C/svg%3E");
+    }
+
+    #editor-close::before {
+      display: block;
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E");
+    }
+
+    #date-prev::before {
+      display: block;
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 4L6 8l4 4'/%3E%3C/svg%3E");
+    }
+
+    #date-next::before {
+      display: block;
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 4l4 4-4 4'/%3E%3C/svg%3E");
+    }
   </style>
 </head>
 
@@ -1794,9 +1877,8 @@
     <!-- ══════════════ HEADER RIBBON ══════════════ -->
     <header>
       <div class="logo">
-        <div class="logo-ring">⚛</div>
         <div>
-          <div class="logo-name">ASTRO THESAURUS</div>
+          <div class="logo-name">Astro Thesaurus</div>
           <div class="logo-sub">Where Gravity Tells Its Story</div>
         </div>
       </div>
@@ -1830,13 +1912,13 @@
       <div class="sec-hdr" id="view-hdr">
         <div class="vtab-group">
           <button class="vtab active" id="vt-sim" onclick="setView('sim')">
-            ▶ LIVE SIMULATION
+            Simulation
           </button>
           <button class="vtab gold-tab" id="vt-plot" onclick="setView('plot')">
-            ◈ ORBITAL PLOT
+            Orbital plot
           </button>
           <button class="vtab" id="vt-charts" onclick="setView('charts')">
-            ∿ CHARTS
+            Charts
           </button>
         </div>
         <div class="sec-hdr-sp"></div>
@@ -1846,25 +1928,25 @@
 
       <!-- Simulation options bar -->
       <div id="sim-opts">
-        <button class="btn on" id="btn-pause">⏸ Pause</button>
-        <button class="btn red" id="btn-reset">↺ Reset</button>
+        <button class="btn on" id="btn-pause">Pause</button>
+        <button class="btn red" id="btn-reset">Reset</button>
         <div class="opts-sep"></div>
-        <button class="btn on" id="btn-trail">◎ Trails</button>
-        <button class="btn on" id="btn-glow">✦ Glow</button>
-        <button class="btn on" id="btn-lbl">⌖ Labels</button>
-        <button class="btn" id="btn-elems" title="Current orbital elements of every body">⊙ Elements</button>
-        <button class="btn" id="btn-accuracy" title="Numerical error and comparison with reference data">◉ Accuracy</button>
-        <button class="btn" id="btn-scale" title="Switch between true distances and a log scale that keeps inner orbits visible">⇲ Scale: auto</button>
-        <button class="btn" id="btn-3d" title="Toggle 3D view">&#9670; 3D</button>
+        <button class="btn on" id="btn-trail">Trails</button>
+        <button class="btn on" id="btn-glow">Glow</button>
+        <button class="btn on" id="btn-lbl">Labels</button>
+        <button class="btn" id="btn-elems" title="Current orbital elements of every body">Elements</button>
+        <button class="btn" id="btn-accuracy" title="Numerical error and comparison with reference data">Accuracy</button>
+        <button class="btn" id="btn-scale" title="Switch between true distances and a log scale that keeps inner orbits visible">Scale: auto</button>
+        <button class="btn" id="btn-3d" title="Toggle 3D view">3D</button>
         <div class="opts-sep"></div>
         <button class="btn-nasa" id="btn-nasa"
-          title="Load today&#39;s real planetary positions from NASA JPL Horizons">🛰 NASA Live</button>
-        <button class="btn" id="btn-date" aria-expanded="false" aria-controls="date-bar" title="Planet positions for any date from 1600 to 2500">🗓 Date</button>
-        <button class="btn" id="btn-editor" aria-expanded="false" aria-controls="editor-panel" title="Build your own system">✚ Custom system</button>
-        <button class="btn-screenshot" id="btn-screenshot" title="Save canvas as PNG">📷 Screenshot</button>
-        <button class="btn-record" id="btn-record" title="Record simulation as WebM video">🔴 Record</button>
-        <button class="btn" id="btn-export-csv" title="Positions, speeds and orbital elements over time, for a spreadsheet">⇩ CSV</button>
-        <button class="btn" id="btn-export-json" title="The same data with units, sources and notes, for programs">⇩ JSON</button>
+          title="Load today&#39;s real planetary positions from NASA JPL Horizons">NASA positions</button>
+        <button class="btn" id="btn-date" aria-expanded="false" aria-controls="date-bar" title="Planet positions for any date from 1600 to 2500">Date</button>
+        <button class="btn" id="btn-editor" aria-expanded="false" aria-controls="editor-panel" title="Build your own system">Custom system</button>
+        <button class="btn-screenshot" id="btn-screenshot" title="Save canvas as PNG">Screenshot</button>
+        <button class="btn-record" id="btn-record" title="Record simulation as WebM video">Record</button>
+        <button class="btn" id="btn-export-csv" title="Positions, speeds and orbital elements over time, for a spreadsheet">CSV</button>
+        <button class="btn" id="btn-export-json" title="The same data with units, sources and notes, for programs">JSON</button>
         <div class="opts-sep"></div>
         <div class="sl-inline">
           <span class="sl-lbl-s">Speed</span>
@@ -1880,9 +1962,9 @@
 
       <!-- Positions for a date -->
       <div class="tool-row" id="date-bar" hidden>
-        <button class="btn" id="date-prev" title="Go back by one step" aria-label="Go back by one step">◀</button>
+        <button class="btn" id="date-prev" title="Go back by one step" aria-label="Go back by one step"></button>
         <input class="field" type="date" id="date-day" min="1600-01-01" max="2500-12-31" aria-label="Date">
-        <button class="btn" id="date-next" title="Go forward by one step" aria-label="Go forward by one step">▶</button>
+        <button class="btn" id="date-next" title="Go forward by one step" aria-label="Go forward by one step"></button>
         <select class="field" id="date-step" aria-label="Step of the arrows">
           <option value="1 day">1 day</option>
           <option value="1 month" selected>1 month</option>
@@ -1915,13 +1997,13 @@
         <canvas id="sim-canvas" role="img" aria-label="Live simulation view"></canvas>
         <div id="sim-canvas-3d" style="display:none;position:absolute;inset:0;"></div>
         <div id="collision-flash"></div>
-        <div id="rec-badge">● REC</div>
+        <div id="rec-badge">Recording</div>
         <div class="cv-corner tl"></div>
         <div class="cv-corner tr"></div>
         <div class="cv-corner bl"></div>
         <div class="cv-corner br"></div>
         <div class="cv-hud" id="hud-tl">
-          <div>Astro Thesaurus // <span id="hud-engine">REBOUND</span></div>
+          <div><span id="hud-engine">REBOUND</span></div>
           <div id="hud-sc">Awaiting simulation</div>
         </div>
         <div class="cv-hud" id="hud-tr">
@@ -1937,20 +2019,20 @@
         <div id="editor-panel" role="dialog" aria-labelledby="editor-title" hidden>
           <div class="ed-head">
             <div class="ed-title" id="editor-title">Custom system</div>
-            <button class="btn" id="editor-close" aria-label="Close the editor">✕</button>
+            <button class="btn" id="editor-close" aria-label="Close the editor"></button>
           </div>
           <div class="ed-help">One body is the centre and orbits nothing. Every other body orbits it, another body, or the common centre of the bodies above it. Tilted orbits are easiest to see in the 3D view.</div>
           <label class="ed-cell">Name of the system<input class="field" id="editor-name" type="text" maxlength="80" value="My system"></label>
           <div class="ed-head" id="editor-list-head">
-            <button class="btn" id="editor-add">✚ Add a body</button>
+            <button class="btn" id="editor-add">Add a body</button>
             <button class="btn" id="editor-reset">Restore the example</button>
           </div>
           <div id="editor-error" role="alert"></div>
-          <div class="ed-foot"><button class="btn on" id="editor-start">▶ Start simulation</button></div>
+          <div class="ed-foot"><button class="btn on" id="editor-start">Start simulation</button></div>
           <div id="editor-bodies"></div>
         </div>
         <div id="energy-graph-wrap">
-          <div class="eg-title">ENERGY DRIFT</div>
+          <div class="eg-title">Energy error</div>
           <canvas id="energy-canvas" width="180" height="50"></canvas>
         </div>
         <div id="kb-hint">SPACE pause &nbsp; R reset &nbsp; S screenshot &nbsp; T trails &nbsp; G glow &nbsp; L labels &nbsp; E energy graph<br>C speed-color trails</div>
@@ -2010,7 +2092,7 @@
       <div class="sec-hdr" style="height:58px; border-top:none;">
         <div class="sec-hdr-title">
           <span class="sec-hdr-dot"></span>
-          AI ORBITAL ASSISTANT
+          Assistant
         </div>
         <div class="sec-hdr-sp"></div>
         <span class="sec-hdr-badge" id="model-badge">RAG</span>
@@ -2018,7 +2100,7 @@
 
       <div id="chat-msgs" role="log" aria-label="Conversation">
         <div class="welcome">
-          <div class="wc-title">REBOUND + RAG</div>
+          <div class="wc-title">Try a simulation</div>
           <div class="wc-body">Ask anything in plain English. Simulation prompts auto-launch in the viewer.</div>
           <div class="wc-exs"></div>
         </div>
@@ -2163,13 +2245,13 @@
       go.setAttribute('aria-label', go.title);
       var nasa = document.getElementById('btn-nasa');
       nasa.disabled = on;
-      nasa.textContent = on ? '⏳ Loading…' : '🛰 NASA Live';
+      nasa.textContent = on ? 'Loading…' : 'NASA positions';
     }
 
     function setPlaying(on) {
       simState.playing = on;
       var btn = document.getElementById('btn-pause');
-      btn.textContent = on ? '⏸ Pause' : '▶ Play';
+      btn.textContent = on ? 'Pause' : 'Play';
       btn.className = on ? 'btn on' : 'btn';
     }
 
@@ -2202,7 +2284,7 @@
         ws = null;
         setLoading(false); setPlaying(false); setChecking(false);
         setStatus('err', opened
-          ? 'Connection to the server was lost. Press ▶ to start again'
+          ? 'Connection to the server was lost. Press Run to start again'
           : 'Cannot reach the server. Is websocket_server.py running?');
         checkAPI();
       };
@@ -2236,7 +2318,7 @@
         renderFrame(msg.data);
         if (msg.data.collision) {
           triggerCollisionFlash();
-          addMsg('sys', '💥 Collision! Bodies merged — ' + msg.data.N + ' remaining', null);
+          addMsg('sys', 'Collision: bodies merged, ' + msg.data.N + ' remaining', null);
         }
         (msg.data.events || []).forEach(function (ev) { if (ev.message) addNote('Event', [ev.message]); });
         fpsCount++;
@@ -2277,7 +2359,7 @@
         (msg.source === 'ai' ? ' (AI-generated)' : ''));
       if (currentView !== 'charts') setView('sim');
       setPlaying(!d.paused);
-      addMsg('sys', (msg.source === 'ai' ? '⚡ AI: ' : '✓ ') + d.name + ' — ' + d.N + ' bodies, ' + (d.integrator || '').toUpperCase(), null);
+      addMsg('sys', (msg.source === 'ai' ? 'AI: ' : '') + d.name + ', ' + d.N + ' bodies, ' + (d.integrator || '').toUpperCase(), null);
       addNote('Data: ' + (src.label || msg.source || 'unknown') + (src.epoch ? ', ' + src.epoch : ''), d.notices || []);
     }
 
@@ -2425,7 +2507,7 @@
           });
         }
         if (simState.showLabels && bodies.length <= 24) {
-          ctx.font = '500 10px "Space Grotesk",sans-serif';
+          ctx.font = '500 12px "IBM Plex Sans", sans-serif';
           ctx.fillStyle = 'rgba(180,210,255,0.6)';
           ctx.fillText(b.name, px + r + 4, py + 3);
         }
@@ -2463,7 +2545,7 @@
     document.getElementById('btn-pause').addEventListener('click', function () {
       if (!simState.lastFrame) { setStatus('ok', 'Nothing is running yet. Start a simulation first'); return; }
       if (wsSend({ action: simState.playing ? 'pause' : 'resume' })) setPlaying(!simState.playing);
-      else setStatus('err', 'Not connected. Press ▶ in the search bar to start again');
+      else setStatus('err', 'Not connected. Press Run in the search bar to start again');
     });
     document.getElementById('btn-reset').addEventListener('click', function () {
       if (!wsSend({ action: 'reset' })) return;
@@ -2489,7 +2571,7 @@
     document.getElementById('btn-accuracy').addEventListener('click', function () { if (askEngine('get_accuracy')) setChecking(true); });
     function setChecking(on) {
       var btn = document.getElementById('btn-accuracy');
-      btn.disabled = on; btn.textContent = on ? '⏳ Checking…' : '◉ Accuracy';
+      btn.disabled = on; btn.textContent = on ? 'Checking…' : 'Accuracy';
     }
     function askEngine(action) {
       if (simState.lastFrame && wsSend({ action: action })) return true;
@@ -2499,7 +2581,7 @@
     document.getElementById('btn-scale').addEventListener('click', function () {
       var next = { auto: 'linear', linear: 'log', log: 'auto' }[simState.scaleMode];
       simState.scaleMode = next;
-      this.textContent = '⇲ Scale: ' + { auto: 'auto', linear: 'true', log: 'log' }[next];
+      this.textContent = 'Scale: ' + { auto: 'auto', linear: 'true', log: 'log' }[next];
       if (next === 'auto') cam.fit = 0;               // decide again
       if (simState.lastFrame) { updateCamera(simState.lastFrame.bodies || []); mode3D ? sync3DBodies(simState.lastFrame.bodies) : redraw(); }
     });
@@ -2645,7 +2727,7 @@
         })
         .catch(function () {
           dot.className = 'api-dot off'; lbl.title = '';
-          lbl.textContent = 'API Offline — run websocket_server.py';
+          lbl.textContent = 'The server is not running. Start websocket_server.py';
         });
     }
 
@@ -2728,8 +2810,8 @@
           var rb = document.createElement('button');
           rb.className = 'btn-replay';
           var label = simPrompt.length > 36 ? simPrompt.slice(0, 36) + '…' : simPrompt;
-          rb.textContent = '↺ Replay: ' + label;
-          (function (sp) { rb.addEventListener('click', function () { startSim(sp); addMsg('sys', '↺ Replaying: ' + sp, null); }); })(simPrompt);
+          rb.textContent = 'Replay: ' + label;
+          (function (sp) { rb.addEventListener('click', function () { startSim(sp); addMsg('sys', 'Replaying: ' + sp, null); }); })(simPrompt);
           div.appendChild(rb);
         }
       }
@@ -2770,7 +2852,7 @@
           }
           if (data.sim_prompt) {
             document.getElementById('sim-input').value = data.sim_prompt;
-            addMsg('sys', '⚡ Auto-launching simulation…', null);
+            addMsg('sys', 'Starting the simulation…', null);
             setTimeout(function () { startSim(data.sim_prompt); }, 500);
           }
         })
@@ -2816,9 +2898,9 @@
       octx.fillRect(0, 0, out.width, out.height);
       octx.drawImage(view, 0, 0);
       octx.scale(dpr, dpr);
-      octx.font = '700 11px "JetBrains Mono", monospace';
-      octx.fillStyle = 'rgba(0,220,180,0.45)';
-      octx.fillText('ASTRO THESAURUS  //  REBOUND', 14, out.height / dpr - 12);
+      octx.font = '600 12px "IBM Plex Sans", sans-serif';
+      octx.fillStyle = 'rgba(236,238,241,0.55)';
+      octx.fillText('Astro Thesaurus, REBOUND', 14, out.height / dpr - 12);
       var ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
       var name = (simState.scenarioName || 'astro').toLowerCase().replace(/[^a-z0-9]+/g, '-');
       var link = document.createElement('a');
@@ -2906,15 +2988,15 @@
           link.click();
           setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
           var sizeMB = (blob.size / 1048576).toFixed(1);
-          addMsg('sys', '🎬 Recording saved — ' + sizeMB + ' MB  (' + ext.toUpperCase() + ')', null);
+          addMsg('sys', 'Recording saved: ' + sizeMB + ' MB  (' + ext.toUpperCase() + ')', null);
         };
 
         mediaRecorder.start(100); // collect data every 100ms
         isRecording = true;
-        recordBtn.textContent = '⏹ Stop';
+        recordBtn.textContent = 'Stop';
         recordBtn.classList.add('recording');
         recBadge.classList.add('active');
-        addMsg('sys', '🔴 Recording started — click Stop to save', null);
+        addMsg('sys', 'Recording started — click Stop to save', null);
       }
 
       function stopRecording() {
@@ -2922,7 +3004,7 @@
           mediaRecorder.stop();
         }
         isRecording = false;
-        recordBtn.textContent = '🔴 Record';
+        recordBtn.textContent = 'Record';
         recordBtn.classList.remove('recording');
         recBadge.classList.remove('active');
       }
@@ -3285,7 +3367,7 @@
       if (ext === 'csv') downloadText('\ufeff' + historyToCsv(simHistory), 'text/csv', 'csv');       // the mark tells Excel it is UTF-8
       else downloadText(historyToJson(simHistory), 'application/json', 'json');
       var n = simHistory.samples.length, last = simHistory.samples[n - 1].t;
-      addMsg('sys', '⇩ ' + ext.toUpperCase() + ' saved: ' + n + ' times, up to t = ' + last.toPrecision(4), null);
+      addMsg('sys', ext.toUpperCase() + ' saved: ' + n + ' times, up to t = ' + last.toPrecision(4), null);
     }
 
     document.getElementById('btn-export-csv').addEventListener('click', function () { exportHistory('csv'); });
@@ -3363,7 +3445,7 @@
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
       var c = cv.getContext('2d'), area = { left: 62, right: W - 12, top: 8, bottom: H - 24 };
       c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
-      c.font = '10px "JetBrains Mono", monospace';
+      c.font = '12px "IBM Plex Sans Condensed", sans-serif';
       var toY = function (v) { return options.log ? Math.log10(Math.max(v, LOG_FLOOR)) : v; };
       var low = Infinity, high = -Infinity, t0 = Infinity, t1 = -Infinity;
       series.forEach(function (s) {
@@ -3937,10 +4019,10 @@
         document.getElementById('sim-canvas-3d').style.display = 'block';
         threeRenderer.setSize(viewW, viewH);
         document.getElementById('btn-3d').classList.add('active');
-        document.getElementById('btn-3d').innerHTML = '&#9670; 2D';
+        document.getElementById('btn-3d').innerHTML = '2D';
         if (simState.lastFrame) sync3DBodies(simState.lastFrame.bodies);
         animateLoop3D();
-        addMsg('sys', '3D mode active — drag to orbit camera, scroll to zoom', null);
+        addMsg('sys', '3D view: drag to orbit camera, scroll to zoom', null);
       });
     }
 
@@ -3949,7 +4031,7 @@
       canvas.style.display = '';
       document.getElementById('sim-canvas-3d').style.display = 'none';
       document.getElementById('btn-3d').classList.remove('active');
-      document.getElementById('btn-3d').innerHTML = '&#9670; 3D';
+      document.getElementById('btn-3d').innerHTML = '3D';
       if (threeAnimId) { cancelAnimationFrame(threeAnimId); threeAnimId = null; }
       if (threeRenderer) {
         threeScene.traverse(function (o) { if (o.geometry) { o.geometry.dispose(); o.material.dispose(); } });
@@ -3965,4 +4047,4 @@
   </script>
 </body>
 
-</html>
+</html>
