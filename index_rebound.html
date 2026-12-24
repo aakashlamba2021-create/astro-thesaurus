@@ -130,6 +130,7 @@
       font: 400 14px/1.45 var(--sans);
       color-scheme: dark;
       -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
     }
 
     button,
@@ -999,6 +1000,10 @@
       font-weight: 600;
     }
 
+    #date-close {
+      display: none;
+    }
+
     .date-steps {
       padding-top: 10px;
       border-top: 1px solid var(--border);
@@ -1723,8 +1728,13 @@
         padding: 0 4px 0 14px;
       }
 
+      .sim-bar {
+        padding-right: 1px;
+      }
+
       #sim-go {
-        height: 38px;
+        height: 44px;
+        border-radius: 8px;
       }
 
       #center,
@@ -1793,7 +1803,7 @@
 
       #display-menu {
         right: 10px;
-        top: 100px;
+        top: 112px;
       }
 
       .shortcuts {
@@ -1808,8 +1818,13 @@
         display: none;
       }
 
+      #playback {
+        gap: 8px;
+      }
+
       #playback .slider {
         flex: 1;
+        gap: 6px;
       }
 
       #playback .slider input {
@@ -1829,10 +1844,71 @@
       }
 
       #date-bar {
+        position: fixed;
         left: 10px;
         right: 10px;
         width: auto;
-        bottom: calc(100% + 8px);
+        bottom: calc(66px + env(safe-area-inset-bottom));
+        max-height: calc(100dvh - 76px);
+      }
+
+      #date-close {
+        display: inline-flex;
+      }
+
+      #date-time {
+        width: 132px;
+      }
+
+      /* Fingers need larger targets, and phones zoom in on fields with text under 16 px */
+      .btn,
+      .field,
+      .view-tools > .btn,
+      #date-bar .btn,
+      #date-bar .field,
+      .body-row,
+      .cal-day,
+      .btn-replay,
+      .segmented .btn,
+      .dock-head .icon {
+        height: 44px;
+      }
+
+      .icon-only {
+        width: 44px;
+      }
+
+      #btn-pause {
+        width: 46px;
+        height: 46px;
+      }
+
+      .segmented {
+        padding: 0;
+      }
+
+      .field,
+      #sim-input,
+      #chat-in {
+        font-size: 16px;
+      }
+
+      input[type=range] {
+        height: 44px;
+      }
+
+      input[type=range]::-webkit-slider-thumb {
+        width: 20px;
+        height: 20px;
+        margin-top: -9px;
+      }
+
+      .check {
+        min-height: 44px;
+      }
+
+      .msg-sources summary {
+        line-height: 44px;
       }
 
       #phone-nav {
@@ -1856,6 +1932,16 @@
 
       #phone-nav .btn[aria-current=true] {
         color: var(--text);
+      }
+    }
+
+    @media (max-width: 760px) and (max-height: 700px) {
+      [data-section=sim] .app-name {
+        display: none;
+      }
+
+      [data-section=sim] header {
+        padding-top: 8px;
       }
     }
 
@@ -2075,6 +2161,7 @@
           <div class="date-row">
             <button class="btn" id="date-show">Show positions</button>
             <button class="btn" id="date-now">Now</button>
+            <button class="btn" id="date-close">Close</button>
           </div>
           <div class="date-row date-steps">
             <span class="hint">Step by</span>
@@ -2468,9 +2555,9 @@
       }
       updateCamera(bodies);
       updateTrailStore(bodies);
+      updateBodies();                            // first, because the view marks the selected body
       if (mode3D) sync3DBodies(bodies);
       else drawFrame(data);
-      updateBodies();
     }
 
     // ── ORBIT LINES ──────────────────────────────────────────────
@@ -3479,6 +3566,7 @@
 
     function clearHistory(meta) {
       simHistory = { meta: meta === undefined ? simHistory.meta : meta, samples: [], events: [], keepEvery: 1, skipped: 0 };
+      drawSmallCharts();
     }
 
     // Long runs keep the whole time span: when full, every second sample is dropped
@@ -3818,6 +3906,7 @@
       var date = chosenDate();
       if (!date) { setStatus('err', 'Choose a complete date from 1600 to 2500 first'); return; }
       startSim(document.getElementById('date-scope').value || 'solar system', 1, { date: date, paused: document.getElementById('date-paused').checked });
+      if (innerWidth <= 760) togglePanel('btn-date', 'date-bar', false);        // it covers the view there
       setStatus('spin', 'Loading positions for ' + date.replace('T', ' ') + ' UTC…');
     }
 
@@ -3897,6 +3986,7 @@
       };
       document.getElementById('date-prev').addEventListener('click', function () { move(-1); });
       document.getElementById('date-next').addEventListener('click', function () { move(1); });
+      document.getElementById('date-close').addEventListener('click', function () { togglePanel('btn-date', 'date-bar', false); });
       document.getElementById('date-now').addEventListener('click', function () { setDate(new Date().toISOString()); showDate(); });
       document.getElementById('date-show').addEventListener('click', showDate);
       document.getElementById('date-day').addEventListener('keydown', function (e) { if (e.key === 'Enter') showDate(); });
@@ -4093,11 +4183,13 @@
         c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
       });
       c.font = '12px "IBM Plex Sans", sans-serif'; c.textBaseline = 'middle';
-      bodies.forEach(function (b) {
+      var spots = bodies.map(function (b) {
         var q = at(b), r = Math.max(2.5, b.radius * 0.45);
         c.beginPath(); c.arc(q[0], q[1], r, 0, 2 * Math.PI); c.fillStyle = b.color; c.fill();
-        if (bodies.length <= 8) { c.fillStyle = '#c3c9d3'; c.fillText(b.name, q[0] + r + 5, q[1]); }
+        return { name: b.name, x: q[0], y: q[1], r: r, w: c.measureText(b.name).width };
       });
+      c.fillStyle = '#c3c9d3';
+      if (bodies.length <= 8) placeLabels(spots, W, H).forEach(function (box, i) { c.fillText(spots[i].name, box.x, box.y + 8); });
     }
 
     function startCustom() {
@@ -4256,6 +4348,7 @@
       $('body-list-head').hidden = $('body-detail').hidden = !bodies.length;
       if (names !== listedNames) {
         listedNames = names;
+        drawSmallCharts();                       // the selected body may be another one now
         while (list.children.length) list.removeChild(list.children[0]);
         bodies.forEach(function (b) {
           var row = document.createElement('button'), dot = document.createElement('i'), name = document.createElement('span'), value = document.createElement('b');

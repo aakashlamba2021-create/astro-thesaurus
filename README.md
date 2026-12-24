@@ -119,7 +119,7 @@ only with simulated model replies.
 "Figure-8 three body", "Galilean moons of Jupiter", "Pluto-Charon"
 "TRAPPIST-1", "Kepler-90", ...          — host stars in the bundled NASA Exoplanet Archive table
 ```
-Six of these are also one-click examples in the chat panel's welcome message.
+Six of these are also one-click examples in the empty view.
 
 **Free-form scenarios — routed through the local LLM, need `ollama pull llama3.1`:**
 ```
@@ -143,8 +143,13 @@ result is labelled as an AI estimate, not observational data.
 
 ## 🎨 Key Features
 
-### Orbit Trails
-Toggle to see motion history with adjustable fade length
+### Orbit Lines and Trails
+Trails show where a body has been. Orbit lines show the ellipse it would follow around the main mass alone, from
+its current position and speed. They are drawn only when one mass dominates, the orbit is closed and no heavier
+neighbour holds the body; elsewhere the trail alone shows the motion. Both are switched in the Display menu.
+
+### Bodies
+The list on the left shows each body's distance. Select one there or in the view to see its speed, orbit and mass.
 
 ### Auto-Scaling
 The view is centred on the centre of mass and keeps a steady scale. Systems with very different orbit
@@ -152,7 +157,7 @@ sizes use a logarithmic distance scale; the view says so, and the Scale button s
 automatic, true and logarithmic distances.
 
 ### Positions for a Date
-The Date button opens a bar with a date, a time in UTC, steps and some notable dates. With "Stay on this date"
+The Date button opens a calendar with a time in UTC, steps and some notable dates. With "Stay on this date"
 the planets are shown without moving until you press Play. Positions come from NASA JPL Horizons and need
 internet. Without it, approximate positions are used for 1800 to 2050 and labelled so. A date also works in
 the text box: "solar system on 1969-07-20".
@@ -167,7 +172,7 @@ the simulation. Long runs are thinned out evenly, to at most 3,000 times.
 
 ### Custom Systems
 The Custom system button opens an editor for up to 200 bodies: mass, what the body orbits, distance,
-eccentricity, inclination and the other orbit angles. The server computes positions and velocities.
+eccentricity, inclination and the other orbit angles, with a preview of the orbits. The server computes positions and velocities.
 
 ### Orbit Validation
 Every orbit is classified (circular, elliptical, highly eccentric, parabolic, hyperbolic) relative to
@@ -204,19 +209,15 @@ Objects named in a question are also looked up directly in the full dataset file
 
 ## 🎮 Controls
 
-**Simulation:**
-- ▶/⏸ Play/Pause
-- 🔄 Reset
-- 👁️ Trails toggle
-- 💫 Glow toggle
-- 🏷️ Labels toggle
-- ⚡ Speed (1-16×)
-- ⊙ Elements, ◉ Accuracy, ⇲ Scale, ◆ 3D
-- 🗓 Date, ✚ Custom system, ⇩ CSV, ⇩ JSON
-- 📷 Screenshot, 🔴 Record
+- **Under the view:** Reset, Play or Pause, Date, Speed (1 to 16×), NASA data, Screenshot, Record
+- **Above the view:** 2D or 3D, Scale, and the Display menu (orbit lines, trails and their length, labels, glow,
+  trails coloured by speed)
+- **Results under the view:** charts over time, Accuracy, Elements, CSV and JSON
+- **Left panel:** bodies and Custom system. Both side panels can be hidden with the buttons at the top right
+- **Phones:** the same controls in four sections: Simulation, Bodies, Charts and Assistant
 
-**Trail Length:**
-- Slider (Instant → V.Long)
+**Keys:** Space play or pause, R reset, S screenshot, T trails, L labels, G glow, C speed colours, E energy error,
+Escape closes open panels
 
 ---
 

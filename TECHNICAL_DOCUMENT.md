@@ -482,52 +482,65 @@ Functions that prepare data are separate from those that draw:
 | `recordHistory`, `chartBodies`, `elementSeries`, `errorSeries` | `drawCharts`, `drawChart`, `chartLegend` |
 | `historyToCsv`, `historyToJson` | `exportHistory` |
 | `shiftDate`, `chosenDate` | `showDate`, `initDateBar` |
-| `customBodies` | `renderEditor`, `startCustom` |
+| `customBodies`, `previewSystem` | `renderEditor`, `drawPreview`, `startCustom` |
+| `monthDays` | `showMonth` |
+| `mainBody`, `bodyFacts` | `updateBodies` |
+| `errorSeries`, `elementSeries` | `drawSmallCharts` |
 
 ### Design System
 
+A near-neutral dark interface. Colour is kept for bodies, data and warnings.
+
 | Token | Value | Usage |
 |-------|-------|-------|
-| `--bg` | `#05070d` | Page background |
-| `--surface` / `--surface-2` | `#0a0e18` / `#0d1220` | Panel backgrounds |
-| `--accent` | `#2dd4db` | Primary interactive elements (single confident accent, replacing the old accent+pulse+teal trio) |
-| `--accent-2` | `#7c8fff` | Secondary accent — 3D mode, AI/indigo touches |
-| `--gold` | `#f5b642` | Orbital Plot view, replay action |
-| `--text` | `#eef2fb` | Body text |
-| `--green` | `#3ddc8a` | Positive / live indicators |
-| `--red` | `#ff6470` | Alerts / destructive |
+| `--bg` | `#07090d` | Page and simulation background |
+| `--surface` / `--raised` | `#0d1015` / `#1d222b` | Panels / selected and hovered items |
+| `--border` / `--border-strong` | white at 9% / 17% | Dividers / fields and popovers |
+| `--text` / `--text-dim` / `--text-faint` | `#eceef1` / `#aeb5c0` / `#8a92a0` | Text, by importance |
+| `--accent` | `#eceef1` | The main action of a group |
+| `--link` | `#8cc8d8` | Focus and links |
+| `--gold` / `--red` / `--green` | `#e8b45a` / `#f0806f` / `#7fc8a0` | Warning / error / good state |
 
-**Typography:**
-- `Orbitron` — headings, logo
-- `JetBrains Mono` — data, code values  
-- `Space Grotesk` — body text
+IBM Plex Sans is used throughout, IBM Plex Sans Condensed for numbers in tables and on axes. No text is smaller than
+12 px. Icons are CSS masks (`--i-*`, class `icon`), so the text of a button stays plain text. Transitions take 120 to
+200 ms and are off when the system asks for reduced motion. `visualizer.py` uses the same colours.
+
+`NATURAL_COLORS` and `bodyColor()` choose the colours of the drawing. The colours in scenarios and exports are unchanged.
 
 ### Layout
 
-`index_rebound.html`: two-column CSS Grid (`1fr | 400px`) with a 64 px header above the simulation. The chat
-column narrows below 1250 px; below 760 px everything stacks in one column.
+```
+┌─────────────────────────────────────────────────────────┐
+│ HEADER: views, simulation prompt, status, panel buttons │
+├───────────┬─────────────────────────────┬───────────────┤
+│ Bodies or │ Simulation, plot or charts  │ Assistant     │
+│ editor    ├─────────────────────────────┤               │
+│           │ Playback                    │               │
+│           ├─────────────────────────────┤               │
+│           │ Over time/Accuracy/Elements │               │
+└───────────┴─────────────────────────────┴───────────────┘
+```
 
-```
-┌───────────────────────────────────┬────────────────┐
-│ HEADER: search, statistics (64px) │                │
-├───────────────────────────────────┤  Chat panel    │
-│ Controls, status                  │  sources,      │
-│ CANVAS (simulation) or plot       │  notes         │
-└───────────────────────────────────┴────────────────┘
-```
+Up to 1120 px the bodies open over the view. Up to 760 px one section is shown at a time (`setSection`), chosen in a
+bar at the bottom, and controls are at least 44 px high.
 
 ### Canvas Renderer
 
-- HTML5 `<canvas>` with 2D context
-- Bodies rendered as filled circles with glow shadows
-- **Orbit trails**: separate layer that fades with time
+- HTML5 `<canvas>` with 2D context, redrawn from the latest frame. Nothing in the drawing feeds back into the physics
+- **Orbit lines** (`orbitLines`, `orbitEllipse`): the osculating ellipse from the current state vectors, around the
+  common centre of mass of the body and the main mass. Drawn only if the heaviest body has at least 50 times the mass
+  of all others together, the eccentricity is at most 0.98, the body is farther than 3 Hill radii from any heavier
+  neighbour, and there are at most 24 bodies
+- **Trails** (`drawTrails`): the newest positions (at most 360), fading towards the old end
 - **Camera**: centred on the centre of mass, scaled to the largest distance reached. Prograde motion is
   anticlockwise (seen from ecliptic north)
 - **Distance scale**: logarithmic in radius when orbit sizes differ by more than 8×, otherwise true; the view
-  shows which, and the Scale button overrides it
-- **Z-ordering**: stars rendered first (behind planets)
+  shows which, a ruler shows distances from the centre, and the Scale button overrides the choice
+- **Labels** (`placeLabels`): each takes the first free place beside its body and keeps it while it stays free
+- **Body sizes** are symbols, not to scale
 - **Velocity coloring** (C key): trails coloured by speed, blue (slow) to red (fast)
-- **3D view**: Three.js, loaded on first use with an integrity check; shows the simulated x, y, z
+- **3D view**: Three.js, loaded on first use with an integrity check; shows the simulated x, y, z with the same
+  colours, orbit lines, trails and names
 
 ---
 

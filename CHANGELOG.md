@@ -1,5 +1,22 @@
 # Changelog
 
+## Redesign (branch `ui-redesign`, not merged)
+
+### Added
+- Bodies panel with distances and the facts of the selected body, orbit lines, a distance ruler, a calendar, and a
+  preview in the editor for custom systems.
+- Charts over time, the accuracy report and the orbital elements in one panel under the simulation.
+- On phones, one section at a time with larger buttons.
+
+### Changed
+- New look: neutral dark colours, one typeface, drawn icons. Planets have natural colours in the drawing.
+- Drawing settings moved into the Display menu. The trail length slider now runs from short to long.
+- The orbital plot shows distance and speed on separate axes. Its numbers are unchanged.
+- Without a language model, further stored notes open together with the sources.
+
+Physics, datasets, server messages and keyboard shortcuts are unchanged. New custom systems get calmer default
+colours, and E now shows or hides the results panel with the energy error.
+
 ## 2.2 (not released yet)
 
 ### Added
