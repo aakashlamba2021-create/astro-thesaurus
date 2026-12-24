@@ -19,6 +19,7 @@ import re
 import catalog
 import config
 import ollama_client
+from errors import describe, shorten
 from intent_parser import is_transfer_request, physical_transfer, transfer_endpoints
 from orbital_physics import G_REBOUND, barycentre
 from scenario_validator import ScenarioError, _number, normalize_scenario, validate_scenario
@@ -106,7 +107,7 @@ def resolve_orbits(scenario: dict) -> dict:
             hosts = around if isinstance(around, list) else [around]
             missing = [h for h in hosts if str(h) not in names]
             if missing or names[i] in map(str, hosts):
-                raise ScenarioError(f"{names[i]} orbits {missing[0] if missing else 'itself'!r}, "
+                raise ScenarioError(f"{names[i]} orbits {shorten(missing[0] if missing else 'itself')}, "
                                     "which is not another body in the list")
             centre = barycentre([place(names.index(str(h))) for h in hosts], range(len(hosts)))
             if centre is None:
@@ -391,8 +392,8 @@ def get_scenario(request: str) -> dict:
         return {"ok": False, "error": "Describe what you would like to simulate."}
     try:
         return _match_builtin(req) or _from_language_model(request)
-    except (ScenarioError, ValueError) as exc:
-        return {"ok": False, "error": str(exc)}
+    except ValueError as exc:            # ScenarioError and UnsupportedTransfer among them
+        return {"ok": False, "error": describe(exc, "This request could not be turned into a simulation.")}
 
 
 def _from_language_model(request):

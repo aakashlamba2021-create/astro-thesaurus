@@ -8,6 +8,7 @@ import threading
 import time
 
 import approx_ephemeris
+from errors import describe
 from rebound_engine import BODY_STYLES, HorizonsError, ReboundEngine, julian_date, tdb_to_iso
 from time_scales import utc_to_tdb
 
@@ -115,8 +116,5 @@ def prepare(prompt, custom_bodies=None):
             result = {**result, "scenario": {**result["scenario"], "description": APPROXIMATE_CAPTION}}
         return {**result, "engine": engine, "data_source": data_source,
                 "notices": list(result.get("notices", [])) + notices, "frame": engine.get_frame()}
-    except (HorizonsError, ValueError) as exc:        # ScenarioError is a ValueError
-        return {"ok": False, "error": str(exc)}
     except Exception as exc:
-        log.exception("Could not start %r", prompt)
-        return {"ok": False, "error": f"The simulation could not be started: {exc}"}
+        return {"ok": False, "error": describe(exc, "The simulation could not be started.")}

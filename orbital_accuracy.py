@@ -33,6 +33,7 @@ Score formula for predictive mode (log-scale, an arbitrary but monotonic scale):
 
 import math
 
+from errors import describe
 from orbital_physics import classify_eccentricity
 
 # ── REFERENCE ORBITAL ELEMENTS ────────────────────────────────
@@ -316,7 +317,7 @@ def predictive_accuracy(engine) -> dict | None:
             "t_years": round(t_years, 6),
             "bodies": [], "unmatched": [],
             "mode": "predictive",
-            "error": f"Horizons query failed: {exc}",
+            "error": describe(exc, "The comparison with NASA JPL Horizons failed."),
             "metrics": metrics, "limitations": MODEL_LIMITATIONS,
         }
 

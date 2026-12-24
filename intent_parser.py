@@ -8,6 +8,7 @@ import re
 
 import config
 import ollama_client
+from errors import UserError
 from ollama_client import OllamaError
 
 log = logging.getLogger(__name__)
@@ -54,7 +55,7 @@ _NOT_A_PLACE = (r"an?|the|another|other|one|its|their|his|her|my|your|this|that|
                 r"first|today|now|rest|circular|elliptical|" + "|".join(BODIES))
 
 
-class UnsupportedTransfer(ValueError):
+class UnsupportedTransfer(UserError):
     """The transfer asked for is not one between two planets; the message says so."""
 
 

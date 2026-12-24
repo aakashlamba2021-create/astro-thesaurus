@@ -24,6 +24,7 @@ import urllib.request
 import rebound
 import rebound.horizons
 
+from errors import UserError
 from orbital_physics import G_REBOUND, barycentre, find_host, relative_orbit
 from time_scales import J2000_JD, datetime_to_jd, tdb_to_utc, utc_to_tdb
 
@@ -40,6 +41,7 @@ _HEARTBEAT_TYPE = ctypes.CFUNCTYPE(None, ctypes.POINTER(rebound.Simulation))
 
 class SimulationStalled(RuntimeError):
     """The integrator could not advance within its time budget."""
+    user_facing = True
 
 
 # Colour and size of known bodies on screen
@@ -59,6 +61,7 @@ BODY_STYLES = {
 
 class HorizonsError(RuntimeError):
     """NASA JPL Horizons could not be reached or did not know the body."""
+    user_facing = True
 
 
 def julian_date(moment=None) -> float:
@@ -106,7 +109,9 @@ def add_from_horizons(sim, name: str, jd: float):
                     with contextlib.redirect_stdout(io.StringIO()):   # REBOUND prints progress
                         sim.add(name, date=f"JD{jd:.8f}")
                 except Exception as exc:
-                    raise HorizonsError(f"NASA JPL Horizons request for {name!r} failed: {exc}") from exc
+                    log.warning("Horizons request for %r failed: %s (%s)", name, exc, exc.__cause__)
+                    raise HorizonsError(f"NASA JPL Horizons did not return a position for {name}. "
+                                        "Check the internet connection, or try again in a minute.") from exc
                 if len(_horizons_cache) >= 500:
                     _horizons_cache.clear()
                 p = sim.particles[-1]
@@ -379,7 +384,8 @@ class ReboundEngine:
                 f"The integrator stalled at t = {self.sim.t:.6g}: two bodies are so close that "
                 "the timestep collapsed. Give them more room, or enable collisions.")
         if not all(math.isfinite(c) for p in self.sim.particles for c in (p.x, p.y, p.z)):
-            raise SimulationStalled("The simulation produced non-finite positions and was stopped.")
+            raise SimulationStalled("The calculation broke down (a position became infinite), so it was stopped. "
+                                    "Two bodies probably came too close.")
 
     def _apply_burn(self, burn):
         """Impulsive manoeuvre: match velocity with a target's circular orbit."""
@@ -736,8 +742,9 @@ class ReboundEngine:
                 if not all(math.isfinite(v) for v in values.values() if v is not None):
                     raise ValueError("orbit is undefined")
                 elements.append({"name": name, **values, "primary": primary_name})
-            except Exception as e:
-                elements.append({"name": name, "primary": primary_name, "error": str(e)})
+            except Exception:
+                elements.append({"name": name, "primary": primary_name,
+                                 "error": "No orbit can be calculated for this body right now"})
 
         return elements
 
@@ -822,7 +829,7 @@ def binary_star_system(mass1=1.0, mass2=1.0, separation=2.0, eccentricity=0.0):
     periastron, separation * (1 - eccentricity) apart, where they move fastest.
     """
     if not 0 <= eccentricity < 1:
-        raise ValueError("eccentricity must be in [0, 1) for a bound binary")
+        raise UserError("eccentricity must be in [0, 1) for a bound binary")
     G = G_REBOUND  # AU^3/yr^2/Msun
     total = mass1 + mass2
     r = separation * (1 - eccentricity)
@@ -940,7 +947,7 @@ def orbital_resonance_scenario(resonance="2:1", primary_mass=1.0, a1=1.0):
     except Exception:
         p, q = 2.0, 1.0
     if p <= 0 or q <= 0 or p == q:
-        raise ValueError(f"{resonance} is not a usable resonance; try 2:1 or 3:2")
+        raise UserError(f"{resonance} is not a usable resonance; try 2:1 or 3:2")
     if p < q:
         p, q = q, p      # the outer planet always has the longer period
 
@@ -994,9 +1001,9 @@ def hohmann_transfer(from_body="Earth", to_body="Mars"):
     the spacecraft after half a transfer orbit.
     """
     if from_body not in HOHMANN_PLANETS or to_body not in HOHMANN_PLANETS:
-        raise ValueError(f"Unknown planet in transfer {from_body} -> {to_body}")
+        raise UserError(f"Unknown planet in transfer {from_body} -> {to_body}")
     if from_body == to_body:
-        raise ValueError("A transfer needs two different planets")
+        raise UserError("A transfer needs two different planets")
     p1, p2 = HOHMANN_PLANETS[from_body], HOHMANN_PLANETS[to_body]
     r1, r2 = p1["a"], p2["a"]
 

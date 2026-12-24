@@ -24,6 +24,7 @@ import logging
 import math
 import re
 
+from errors import UserError, shorten
 from orbital_physics import (
     COMPARABLE_MASS_RATIO,
     G_REBOUND,
@@ -57,7 +58,7 @@ _NAMED_COLORS = {
 }
 
 
-class ScenarioError(ValueError):
+class ScenarioError(UserError):
     """The scenario cannot be simulated as given; the message says why."""
 
 
@@ -81,13 +82,13 @@ def _number(value, default, label, lo=-math.inf, hi=math.inf):
     if value is None:
         return default
     if isinstance(value, bool):
-        raise ScenarioError(f"{label} must be a number, got {value!r}")
+        raise ScenarioError(f"{label} must be a number, got {shorten(value)}")
     try:
         number = float(value)
-    except (TypeError, ValueError):
-        raise ScenarioError(f"{label} must be a number, got {value!r}") from None
+    except (TypeError, ValueError, OverflowError):
+        raise ScenarioError(f"{label} must be a number, got {shorten(value)}") from None
     if not math.isfinite(number):
-        raise ScenarioError(f"{label} must be finite, got {value!r}")
+        raise ScenarioError(f"{label} must be finite, got {shorten(value)}")
     if not lo <= number <= hi:
         raise ScenarioError(f"{label} = {number:g} is outside the allowed range [{lo:g}, {hi:g}]")
     return number
@@ -98,6 +99,37 @@ def _color(value):
     if _HEX_COLOR.match(text):
         return text
     return _NAMED_COLORS.get(text.lower(), "#ffffff")
+
+
+def _flag(value, default, label):
+    if value is None:
+        return default
+    if not isinstance(value, bool):
+        raise ScenarioError(f"{label} must be true or false, got {shorten(value)}")
+    return value
+
+
+def _maneuvers(raw, names):
+    """Engine burns, in order of time: [{"t", "body", "match"}]."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or len(raw) > MAX_BODIES:
+        raise ScenarioError(f"maneuvers must be a list of at most {MAX_BODIES} engine burns")
+    burns = []
+    for i, burn in enumerate(raw, 1):
+        if not isinstance(burn, dict):
+            raise ScenarioError(f"Engine burn {i} must be an object with t, body and match")
+        t = _number(burn.get("t"), None, f"Engine burn {i}: t", 0.0, 1e9)
+        if t is None:
+            raise ScenarioError(f"Engine burn {i} has no time t")
+        for key in ("body", "match"):
+            if not isinstance(burn.get(key), str) or burn[key] not in names:
+                raise ScenarioError(f"Engine burn {i}: {key} must name a body of this system, "
+                                    f"got {shorten(burn.get(key))}")
+        if burn["body"] == burn["match"]:
+            raise ScenarioError(f"Engine burn {i}: a body cannot match its own velocity")
+        burns.append({"t": t, "body": burn["body"], "match": burn["match"]})
+    return sorted(burns, key=lambda b: b["t"])
 
 
 def normalize_scenario(scenario: dict) -> dict:
@@ -124,7 +156,7 @@ def normalize_scenario(scenario: dict) -> dict:
 
     units = str(scenario.get("units") or "solar").lower()
     if units not in ("solar", "normalized"):
-        raise ScenarioError(f"Unsupported units {units!r}; use 'solar' (AU, yr, Msun)")
+        raise ScenarioError(f"Unsupported units {shorten(units)}; use 'solar' (AU, yr, Msun)")
     out["units"] = units
 
     integrator = str(scenario.get("integrator") or "ias15").lower()
@@ -153,6 +185,8 @@ def normalize_scenario(scenario: dict) -> dict:
         if "physical_radius" in raw:
             body["physical_radius"] = _number(
                 raw["physical_radius"], 0.0, f"{unique}: physical_radius", 0.0, 1e3)
+        if "gravity" in raw:
+            body["gravity"] = _flag(raw["gravity"], True, f"{unique}: gravity")
         body["color"] = _color(raw.get("color"))
         try:
             body["radius"] = min(40.0, max(1.0, _number(raw.get("radius"), 5.0, "radius")))
@@ -163,6 +197,8 @@ def normalize_scenario(scenario: dict) -> dict:
 
     if max(b["mass"] for b in bodies) <= 0:
         raise ScenarioError("Every body has zero mass, so there is no gravity to simulate")
+    if not any(b["mass"] > 0 and b.get("gravity", True) for b in bodies):
+        raise ScenarioError("Gravity is switched off for every body with mass, so there is nothing to simulate")
 
     for i, a in enumerate(bodies):
         for b in bodies[:i]:
@@ -171,6 +207,10 @@ def normalize_scenario(scenario: dict) -> dict:
                     f"{b['name']} and {a['name']} start at exactly the same position; "
                     "gravity between them would be infinite")
     out["bodies"] = bodies
+    if "maneuvers" in scenario:
+        out["maneuvers"] = _maneuvers(scenario["maneuvers"], used)
+    if "collisions" in scenario:
+        out["collisions"] = _flag(scenario["collisions"], True, "collisions")
     return out
 
 

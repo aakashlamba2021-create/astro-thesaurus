@@ -297,3 +297,14 @@ def test_a_burn_itself_is_not_reported_as_drift():
         frame = engine.step()
     assert not engine._pending_burns
     assert frame["energy_drift"] < 1e-10 and engine.angular_momentum_drift() < 1e-10
+
+
+def test_a_horizons_failure_is_explained_without_library_text(monkeypatch):
+    monkeypatch.setattr(rebound_engine, "_horizons_cache", {})
+
+    def no_connection(*_, **__):
+        raise OSError("[Errno 11001] getaddrinfo failed")
+    monkeypatch.setattr(rebound_engine.rebound.horizons, "urlopen", no_connection)
+    with pytest.raises(rebound_engine.HorizonsError) as caught:
+        ReboundEngine().load_from_horizons(["Sun"])
+    assert "Sun" in str(caught.value) and "internet" in str(caught.value) and "SSL" not in str(caught.value)

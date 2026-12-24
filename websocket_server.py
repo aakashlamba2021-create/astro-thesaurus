@@ -22,6 +22,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import anyio
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -30,6 +32,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 import config
 import simulation_service
+from errors import UserError, describe, shorten
 from local_access import LocalHostOnly
 
 log = logging.getLogger("astro.server")
@@ -43,7 +46,12 @@ app.add_middleware(LocalHostOnly)       # added last, so it runs first
 _BASE = os.path.dirname(os.path.abspath(__file__))
 
 MAX_PROMPT_CHARS = 2000
+MAX_CHAT_CHARS = 20_000                     # chat_service answers the first 2,000
 MAX_WS_MESSAGE_CHARS = 200_000
+# Refused by the WebSocket library before the message is in memory. A character
+# takes up to 4 bytes, so every message within MAX_WS_MESSAGE_CHARS gets through.
+MAX_WS_MESSAGE_BYTES = 4 * MAX_WS_MESSAGE_CHARS
+MAX_QUEUED_MESSAGES = 32                    # per connection; a faster client has to wait
 NOTHING_RUNNING = "Nothing is running"      # the page looks for this text
 
 # Preparing a scenario can wait minutes for the language model or for NASA. It has
@@ -80,21 +88,40 @@ class SimRequest(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    message: str
+    message: str = Field(max_length=MAX_CHAT_CHARS)
+
+
+# ── ERRORS OF THE REST API ────────────────────────────────────
+
+@app.exception_handler(RequestValidationError)
+async def _invalid_request(_, exc):
+    """"error" is for people; "detail" keeps FastAPI's usual list for programs."""
+    parts = []
+    for problem in exc.errors()[:3]:
+        field = str(problem["loc"][-1]) if problem.get("loc") else "request"
+        parts.append("The request is not valid JSON" if problem.get("type") == "json_invalid"
+                     else f"{field}: {problem.get('msg', 'invalid value')}")
+    detail = [{k: v for k, v in p.items() if k not in ("input", "ctx", "url")} for p in exc.errors()]
+    return JSONResponse({"error": "; ".join(parts), "detail": jsonable_encoder(detail)}, status_code=422)
+
+
+@app.exception_handler(Exception)
+async def _unexpected_error(_, exc):
+    return JSONResponse({"error": describe(exc, "The server could not complete this request.")}, status_code=500)
 
 
 # ── WEBSOCKET SIMULATION STREAM ───────────────────────────────
 
 def _finite(value, label, low, high):
-    """A number from the client limited to [low, high]. Raises ValueError."""
+    """A number from the client limited to [low, high]. Raises UserError."""
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-        raise ValueError(f"{label} must be a number")
+        raise UserError(f"{label} must be a number")
     try:
         number = float(value)
-    except ValueError:
-        raise ValueError(f"{label} must be a number") from None
+    except (ValueError, OverflowError):
+        raise UserError(f"{label} must be a number") from None
     if not math.isfinite(number) or number <= 0:
-        raise ValueError(f"{label} must be greater than 0")
+        raise UserError(f"{label} must be greater than 0")
     return min(max(number, low), high)
 
 
@@ -118,7 +145,10 @@ class SimulationSession:
 
     def __init__(self, websocket):
         self.ws = websocket
+        # Results of background work are few and always accepted. Messages from the
+        # client take one of these places first, so a flood waits in the network.
         self.inbox = asyncio.Queue()
+        self.places = asyncio.Semaphore(MAX_QUEUED_MESSAGES)
         self.engine = None
         self.playing = False
         self.speed = 1.0
@@ -155,6 +185,7 @@ class SimulationSession:
                     if item[1] == self.loading:       # otherwise replaced or stopped meanwhile
                         await self._loaded(item[2])
                 else:
+                    self.places.release()
                     await self._handle_safely(item[1])
         except ClientGone:
             pass
@@ -166,6 +197,7 @@ class SimulationSession:
     async def _read(self):
         try:
             while True:
+                await self.places.acquire()
                 self.inbox.put_nowait(("message", await self.ws.receive_text()))
         except Exception:           # disconnected, or not a text message
             self.inbox.put_nowait(("closed", None))
@@ -188,21 +220,18 @@ class SimulationSession:
         """A bad message gets an error reply; the connection stays usable."""
         try:
             if len(raw) > MAX_WS_MESSAGE_CHARS:
-                raise ValueError("Message too large")
+                raise UserError("Message too large")
             try:
                 msg = json.loads(raw)
-            except ValueError:
-                raise ValueError("Message is not valid JSON") from None
+            except (ValueError, RecursionError):
+                raise UserError("Message is not valid JSON") from None
             if not isinstance(msg, dict):
-                raise ValueError("Message must be a JSON object")
+                raise UserError("Message must be a JSON object")
             await self._handle(msg)
         except ClientGone:
             raise
-        except ValueError as exc:
-            await self.send("error", message=str(exc))
         except Exception as exc:
-            log.exception("Action failed")
-            await self.send("error", message=f"Request failed: {exc}")
+            await self.send("error", message=describe(exc, "The request could not be carried out."))
 
     async def _handle(self, msg):
         action = msg.get("action", "")
@@ -252,12 +281,12 @@ class SimulationSession:
                 self._background(self._check_accuracy(self.loading, self.engine.snapshot()))
 
         else:
-            raise ValueError(f"Unknown action {str(action)[:40]!r}")
+            raise UserError(f"Unknown action {shorten(action)}")
 
     async def _start(self, msg):
         prompt = msg.get("prompt", "solar system")
         if not isinstance(prompt, str) or len(prompt) > MAX_PROMPT_CHARS:
-            raise ValueError(f"prompt must be text of at most {MAX_PROMPT_CHARS} characters")
+            raise UserError(f"prompt must be text of at most {MAX_PROMPT_CHARS} characters")
         self.fps = _finite(msg.get("fps", 30), "fps", 1, 60)
         self.steps_per_frame = max(1, round(
             _finite(msg.get("steps_per_frame", 2), "steps_per_frame", 1, 100)))
@@ -293,8 +322,7 @@ class SimulationSession:
         try:
             report = await _run_slow(compute_accuracy, engine)
         except Exception as exc:
-            log.exception("Accuracy check failed")
-            report = {"error": f"Accuracy check failed: {exc}", "metrics": {}}
+            report = {"error": describe(exc, "The accuracy could not be checked."), "metrics": {}}
         self.inbox.put_nowait(("accuracy", number, report))
 
     async def _loaded(self, result):
@@ -328,7 +356,8 @@ class SimulationSession:
             frame = await asyncio.to_thread(self.engine.step, self.steps_per_frame)
         except Exception as exc:
             self.playing = False
-            await self.send("error", message=f"Simulation error: {exc}")
+            await self.send("error", message="Simulation error: " + describe(
+                exc, "the calculation stopped unexpectedly."))
             return
         await self.send("frame", data=frame)
         # Keep to the frame rate; after a slow step do not try to catch up
@@ -397,7 +426,8 @@ def _simulate_once(req):
                 notices.append(f"Stopped after {len(frames)} of {n_frames} frames: time limit")
                 break
     except Exception as exc:
-        notices.append(f"Stopped after {len(frames)} of {n_frames} frames: {exc}")
+        notices.append(f"Stopped after {len(frames)} of {n_frames} frames: "
+                       + describe(exc, "the calculation stopped unexpectedly."))
     return {
         "scenario": result["scenario"],
         "source":   result.get("source", "ai"),
@@ -467,8 +497,7 @@ def _accuracy_check(years):
         report["integration_years"] = years
         return report
     except Exception as e:
-        log.warning("Accuracy check failed: %s", e)
-        return JSONResponse({"error": str(e)}, status_code=500)
+        return JSONResponse({"error": describe(e, "The accuracy could not be checked.")}, status_code=500)
 
 
 @app.get("/api/horizons")
@@ -503,8 +532,7 @@ def _horizons_scenario():
             }
         }
     except Exception as e:
-        log.warning("Horizons request failed: %s", e)
-        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+        return JSONResponse({"ok": False, "error": describe(e, "NASA data could not be loaded.")}, status_code=500)
 
 
 @app.get("/api/examples")
@@ -538,4 +566,5 @@ if __name__ == "__main__":
     print("  ╚══════════════════════════════════════════╝")
     print(f"     App:  http://localhost:{config.PORT}")
     print(f"     WS:   ws://localhost:{config.PORT}/ws/sim\n")
-    uvicorn.run(app, host=config.HOST, port=config.PORT, reload=False)
+    uvicorn.run(app, host=config.HOST, port=config.PORT, reload=False,
+                ws_max_size=MAX_WS_MESSAGE_BYTES, ws_max_queue=MAX_QUEUED_MESSAGES)
