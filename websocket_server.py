@@ -483,8 +483,8 @@ async def horizons_scenario():
 def _horizons_scenario():
     try:
         engine = simulation_service.load_horizons(simulation_service.SOLAR_SYSTEM_BODIES)
-        from rebound_engine import jd_to_iso
-        epoch = jd_to_iso(engine._epoch_jd) + " UTC"
+        from rebound_engine import tdb_to_iso
+        epoch = tdb_to_iso(engine._epoch_jd) + " UTC"
         frame = engine.get_frame()
         bodies = [{k: b[k] for k in ("name", "mass", "x", "y", "z", "vx", "vy", "vz",
                                      "color", "radius", "type")} for b in frame["bodies"]]

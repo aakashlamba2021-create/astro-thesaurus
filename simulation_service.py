@@ -8,7 +8,8 @@ import threading
 import time
 
 import approx_ephemeris
-from rebound_engine import BODY_STYLES, HorizonsError, ReboundEngine, jd_to_iso, julian_date
+from rebound_engine import BODY_STYLES, HorizonsError, ReboundEngine, julian_date, tdb_to_iso
+from time_scales import utc_to_tdb
 
 log = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ def current_epoch():
     """
     with _epoch_lock:
         if _epoch["jd"] is None or time.monotonic() - _epoch["at"] > HORIZONS_REUSE_SECONDS:
-            _epoch.update(jd=round(julian_date(), 6), at=time.monotonic())
+            _epoch.update(jd=round(utc_to_tdb(julian_date()), 6), at=time.monotonic())
         return _epoch["jd"]
 
 
@@ -75,7 +76,7 @@ def load_scenario(scenario, source="builtin"):
                            "approximate orbital elements instead, not from live NASA data.")
         engine.t_per_frame = scenario.get("t_per_frame", 0.005)
         engine.scale = scenario.get("scale", 180.0)
-        epoch = jd_to_iso(jd) + " UTC"
+        epoch = tdb_to_iso(jd) + " UTC"
     else:
         engine.load_scenario(scenario)
     return engine, {"kind": source, "label": SOURCE_LABELS.get(source, source), "epoch": epoch}, notices

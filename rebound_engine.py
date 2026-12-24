@@ -24,11 +24,11 @@ import urllib.request
 import rebound
 import rebound.horizons
 
-from orbital_physics import G_REBOUND, barycentre, find_host
+from orbital_physics import G_REBOUND, barycentre, find_host, relative_orbit
+from time_scales import J2000_JD, datetime_to_jd, tdb_to_utc, utc_to_tdb
 
 log = logging.getLogger(__name__)
 
-J2000_JD = 2451545.0
 DAYS_PER_YEAR = 365.25          # REBOUND's 'yr' is the Julian year
 MAX_STEP_SECONDS = 5.0          # wall-clock budget for one step() call
 _HEARTBEAT_TYPE = ctypes.CFUNCTYPE(None, ctypes.POINTER(rebound.Simulation))
@@ -60,8 +60,7 @@ class HorizonsError(RuntimeError):
 def julian_date(moment=None) -> float:
     """Julian date of a UTC datetime (default: now)."""
     moment = moment or datetime.datetime.now(datetime.timezone.utc)
-    epoch = datetime.datetime(2000, 1, 1, 12, tzinfo=datetime.timezone.utc)
-    return J2000_JD + (moment - epoch).total_seconds() / 86400.0
+    return datetime_to_jd(moment)
 
 
 def jd_to_iso(jd: float) -> str:
@@ -74,13 +73,18 @@ def jd_to_iso(jd: float) -> str:
 rebound.horizons.urlopen = functools.partial(urllib.request.urlopen, timeout=20)
 _horizons_cache = {}
 # One download at a time: redirecting stdout affects the whole process, and two
+def tdb_to_iso(jd: float) -> str:
+    """TDB Julian date, as used by Horizons and the engine -> 'YYYY-MM-DD HH:MM' UTC, to the nearest minute."""
+    return jd_to_iso(tdb_to_utc(jd) + 30 / 86400.0)
+
+
 # overlapping ones can leave it redirected for good
 _horizons_lock = threading.Lock()
 
 
 def add_from_horizons(sim, name: str, jd: float):
     """
-    Add a body at an EXPLICIT epoch.
+    Add a body at an EXPLICIT epoch. `jd` is a TDB Julian date, as Horizons expects.
 
     Without a date REBOUND uses the moment of the first Horizons call and caches
     it for the life of the process, so a long-running server would keep loading
@@ -183,7 +187,8 @@ class ReboundEngine:
         self._initial_elements = []  # Orbital elements at t=0 for drift tracking
         self._horizons_bodies = None  # body names if loaded from Horizons
         self._start_date = None       # ISO date string at load time
-        self._epoch_jd = None         # Julian date of t = 0 (Horizons sims only)
+        self._epoch_jd = None         # TDB Julian date of t = 0 (Horizons sims only)
+        self.warnings = []            # things the user should know about this simulation
         self._initial_state = None    # exact copy of the t=0 simulation
         self._info_by_name = {}       # particle name -> display info
         self._pending_burns = []      # impulsive manoeuvres still to be applied
@@ -520,15 +525,15 @@ class ReboundEngine:
         Load real solar system bodies from NASA JPL Horizons via REBOUND's built-in fetcher.
         This gets ACTUAL current positions and velocities!
 
-        epoch_jd: Julian date to load (default: now). Raises HorizonsError when
-        the service cannot be reached.
+        epoch_jd: TDB Julian date to load (default: now). Raises HorizonsError
+        when the service cannot be reached.
 
         Note: Horizons returns the planetary SYSTEM barycentre for most names,
         e.g. "Earth" is the Earth-Moon barycentre with the combined mass.
 
         Example: load_from_horizons(["Sun", "Mercury", "Venus", "Earth", "Mars"])
         """
-        epoch_jd = round(epoch_jd if epoch_jd is not None else julian_date(), 6)
+        epoch_jd = round(epoch_jd if epoch_jd is not None else utc_to_tdb(julian_date()), 6)
         self._collisions_enabled = False
         self.sim = rebound.Simulation()
         self.sim.units = ('AU', 'yr', 'Msun')
@@ -554,7 +559,7 @@ class ReboundEngine:
 
         self._horizons_bodies = list(body_names)
         self._epoch_jd = epoch_jd
-        self._start_date = jd_to_iso(epoch_jd)[:10]
+        self._start_date = tdb_to_iso(epoch_jd)[:10]
 
         self._finish_loading({"use_horizons": body_names, "integrator": integrator}, info)
         return self.get_frame()
