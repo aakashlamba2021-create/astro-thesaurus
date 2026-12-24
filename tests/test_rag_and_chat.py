@@ -228,6 +228,36 @@ def test_partial_orbit_is_not_labelled_with_apsides(model, no_database, monkeypa
     assert labels == ["Perihelion", "Aphelion"]
 
 
+def test_plots_show_the_computed_numbers_unchanged(monkeypatch):
+    import numpy as np
+    import physics_engine
+    import visualizer
+    figures = []
+    monkeypatch.setattr(visualizer, "fig_to_base64", figures.append)
+    orbit = physics_engine.compute_orbit("mars", 687)
+    transfer = physics_engine.compute_hohmann("earth", "mars")
+    several = physics_engine.compute_multi_orbit(["mercury", "saturn"], 400)
+    visualizer.plot_orbit(orbit)
+    visualizer.plot_hohmann(transfer)
+    visualizer.plot_multi_orbit(several)
+    try:
+        path, distance, speed = figures[0].axes[:3]
+        drawn = path.collections[0]
+        segments = np.array(drawn.get_segments())
+        assert np.array_equal(segments[:, 0], np.column_stack([orbit["x"], orbit["y"]])[:-1])
+        assert np.array_equal(segments[:, 1], np.column_stack([orbit["x"], orbit["y"]])[1:])
+        assert np.array_equal(drawn.get_array(), orbit["v"][:-1])
+        for panel, key in ((distance, "r"), (speed, "v")):
+            assert np.array_equal(panel.lines[0].get_xydata(), np.column_stack([orbit["t"], orbit[key]]))
+        lines = [line.get_xydata() for line in figures[1].axes[0].lines]
+        assert any(np.array_equal(line, np.column_stack([transfer["transfer_x"], transfer["transfer_y"]])) for line in lines)
+        for line, planet in zip(figures[2].axes[0].lines, several):
+            assert np.array_equal(line.get_xydata(), np.column_stack([planet["x"], planet["y"]]))
+    finally:
+        for figure in figures:
+            visualizer.plt.close(figure)
+
+
 # ── OLLAMA CLIENT ─────────────────────────────────────────────
 
 def test_ollama_down_gives_a_clear_error(monkeypatch):

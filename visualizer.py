@@ -2,288 +2,186 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
+from matplotlib.collections import LineCollection
 import numpy as np
 import io
 import base64
 
-# Dark theme matching your existing UI
-plt.rcParams.update({
-    'figure.facecolor':  '#02030a',
-    'axes.facecolor':    '#030510',
-    'axes.edgecolor':    '#1a2550',
-    'axes.labelcolor':   '#8899cc',
-    'text.color':        '#e8eeff',
-    'xtick.color':       '#4a5a88',
-    'ytick.color':       '#4a5a88',
-    'grid.color':        '#0d1530',
-    'grid.linewidth':    0.5,
-    'font.family':       'monospace',
-    'axes.titlecolor':   '#e8eeff',
-    'legend.facecolor':  '#030510',
-    'legend.edgecolor':  '#1a2550',
-    'legend.labelcolor': '#e8eeff',
-})
+# The same neutral dark look as the page. Colour is kept for bodies and data
+BACKGROUND = '#07090d'
+TEXT = '#eceef1'
+TEXT_DIM = '#aeb5c0'
+SUN = '#ffd98a'
+SPACECRAFT = '#8cc8d8'
+BODY_COLORS = {
+    'Mercury': '#b3aba2', 'Venus': '#e3c58f', 'Earth': '#6fa8dc', 'Mars': '#de7650', 'Jupiter': '#d3a06e',
+    'Saturn': '#e6ce97', 'Uranus': '#9ad6db', 'Neptune': '#6c8be8', 'Pluto': '#c9a98a',
+}
+# One hue from dark (slow) to light (fast), readable for colour-blind readers
+SPEED = mcolors.LinearSegmentedColormap.from_list('speed', ['#2a5488', '#5b95d6', '#d9ebff'])
+
+STYLE = {
+    'figure.facecolor': BACKGROUND, 'axes.facecolor': BACKGROUND, 'axes.edgecolor': '#3a404b',
+    'axes.labelcolor': TEXT_DIM, 'text.color': TEXT, 'xtick.color': '#3a404b', 'ytick.color': '#3a404b',
+    'xtick.labelcolor': TEXT_DIM, 'ytick.labelcolor': TEXT_DIM, 'grid.color': '#1a1e25', 'grid.linewidth': 0.8,
+    'axes.grid': True, 'axes.axisbelow': True, 'axes.spines.top': False, 'axes.spines.right': False,
+    'axes.titlecolor': TEXT, 'axes.titlesize': 14, 'axes.titleweight': 'bold', 'axes.titlelocation': 'left',
+    'font.family': 'sans-serif', 'font.sans-serif': ['IBM Plex Sans', 'DejaVu Sans'], 'font.size': 12,
+    'legend.frameon': False, 'legend.labelcolor': TEXT_DIM,
+}
+plt.rcParams.update(STYLE)
+
+
+def body_color(body, fallback='#aaaaaa'):
+    return BODY_COLORS.get(body.title(), fallback)
+
 
 def fig_to_base64(fig):
     """Convert matplotlib figure to base64 string for sending to browser"""
     buf = io.BytesIO()
     fig.savefig(buf, format='png', dpi=150,
-                bbox_inches='tight',
+                bbox_inches='tight', pad_inches=0.25,
                 facecolor=fig.get_facecolor())
     buf.seek(0)
     b64 = base64.b64encode(buf.read()).decode('utf-8')
     plt.close(fig)
     return b64
 
+
+def draw_dot(ax, x, y, color, size=90, label=None):
+    """A body, with a ring in the background colour so that it stands off the lines under it"""
+    ax.scatter([x], [y], s=size, c=color, zorder=10, edgecolors=BACKGROUND, linewidth=1.5, label=label)
+
+
+def square_view(ax, reach):
+    """Equal scales, centred on the Sun, with room around the outermost orbit"""
+    ax.set_aspect('equal')
+    ax.set_xlim(-reach * 1.15, reach * 1.15)
+    ax.set_ylim(-reach * 1.15, reach * 1.15)
+    ax.set_xlabel('X (AU)')
+    ax.set_ylabel('Y (AU)')
+
+
 def plot_orbit(orbit_data, title=None):
     """
-    Publication-ready orbital trajectory plot
-    Left panel: XY orbit path colored by velocity
-    Right panel: Distance and speed vs time
+    Orbital trajectory plot
+    Left: XY orbit path colored by speed
+    Right: distance and speed over time, each on its own axis
     """
-    fig, axes = plt.subplots(1, 2, figsize=(14, 6))
-    fig.suptitle(
-        title or f"{orbit_data['body'].title()} Orbital Trajectory",
-        fontsize=14, fontweight='bold', y=1.02
-    )
-
     x = np.array(orbit_data['x'])
     y = np.array(orbit_data['y'])
     r = np.array(orbit_data['r'])
     v = np.array(orbit_data['v'])
     t = np.array(orbit_data['t'])
-    color = orbit_data.get('color', '#4f7cff')
     body = orbit_data['body'].title()
+    color = body_color(body, orbit_data.get('color', '#5b95d6'))
+    elems = orbit_data.get('elements', {})
 
-    # ── LEFT: Orbital Path ──────────────────────────────────
-    ax = axes[0]
-    ax.grid(True, alpha=0.3)
+    fig = plt.figure(figsize=(14, 7), layout='constrained')
+    grid = fig.add_gridspec(2, 2, width_ratios=[1.15, 1])
+    ax = fig.add_subplot(grid[:, 0])
+    ax_r = fig.add_subplot(grid[0, 1])
+    ax_v = fig.add_subplot(grid[1, 1], sharex=ax_r)
+    fig.suptitle(title or f"{body} orbital trajectory", x=0.012, ha='left', fontsize=18, fontweight='bold')
 
-    # Normalize velocity for color mapping
-    v_norm = (v - v.min()) / (v.max() - v.min() + 1e-10)
-
-    # Draw orbit segments colored by velocity
-    for i in range(len(x) - 1):
-        c = plt.cm.plasma(v_norm[i])
-        ax.plot([x[i], x[i+1]], [y[i], y[i+1]],
-                color=c, linewidth=2.0, alpha=0.9, solid_capstyle='round')
-
-    # Sun at origin
-    ax.scatter([0], [0], s=300, c='#fff200', zorder=10,
-               edgecolors='#ffaa00', linewidth=2, label='Sun')
-
-    # Planet starting position
-    ax.scatter([x[0]], [y[0]], s=100, c=color,
-               zorder=10, edgecolors='white',
-               linewidth=1, label=body)
+    # ── LEFT: Orbital path ──────────────────────────────────
+    points = np.column_stack([x, y])
+    path = LineCollection(np.stack([points[:-1], points[1:]], axis=1), cmap=SPEED,
+                          norm=mcolors.Normalize(vmin=v.min(), vmax=v.max()), linewidth=2.4, capstyle='round')
+    path.set_array(v[:-1])
+    ax.add_collection(path)
+    draw_dot(ax, 0, 0, SUN, 260, 'Sun')
+    draw_dot(ax, x[0], y[0], color, 130, f'{body} at the start')
 
     # Perihelion and aphelion exist on the plot only if a full orbit is drawn;
     # the ends of a partial arc are not apsides.
-    period = orbit_data.get('elements', {}).get('period_days')
+    period = elems.get('period_days')
     full_orbit = period is None or t[-1] >= 0.999 * period
-
-    peri_idx = np.argmin(r)
     if full_orbit:
-        ax.scatter([x[peri_idx]], [y[peri_idx]], s=80,
-                   c='#ff9900', zorder=9, marker='^',
-                   edgecolors='white', linewidth=0.5)
-        ax.annotate('Perihelion',
-                    (x[peri_idx], y[peri_idx]),
-                    xytext=(8, 8), textcoords='offset points',
-                    fontsize=7, color='#ff9900', alpha=0.9)
+        for name, i in (('Perihelion', np.argmin(r)), ('Aphelion', np.argmax(r))):
+            ax.plot([0, x[i]], [0, y[i]], color='#4a515d', linewidth=1, linestyle=(0, (4, 4)), zorder=1)
+            ax.scatter([x[i]], [y[i]], s=34, c=TEXT, zorder=9)
+            # The label goes inside the orbit, towards the Sun
+            ax.annotate(name, (x[i], y[i]), xytext=(-12 if x[i] > 0 else 12, 10), textcoords='offset points',
+                        ha='right' if x[i] > 0 else 'left', fontsize=12, color=TEXT)
 
-    # Aphelion marker
-    aph_idx = np.argmax(r)
-    if full_orbit:
-        ax.scatter([x[aph_idx]], [y[aph_idx]], s=80,
-                   c='#4f7cff', zorder=9, marker='v',
-                   edgecolors='white', linewidth=0.5)
-        ax.annotate('Aphelion',
-                    (x[aph_idx], y[aph_idx]),
-                    xytext=(8, -12), textcoords='offset points',
-                    fontsize=7, color='#4f7cff', alpha=0.9)
+    bar = fig.colorbar(path, ax=ax, orientation='horizontal', shrink=0.55, pad=0.02, aspect=36)
+    bar.set_label('Orbital speed (AU/day)')
+    bar.outline.set_visible(False)
+    ax.set_title('Orbital path')
+    square_view(ax, max(np.abs(x).max(), np.abs(y).max()))
+    ax.legend(loc='best', fontsize=11)
 
-    # Colorbar for velocity
-    sm = plt.cm.ScalarMappable(
-        cmap='plasma',
-        norm=mcolors.Normalize(vmin=v.min(), vmax=v.max())
-    )
-    sm.set_array([])
-    cbar = plt.colorbar(sm, ax=ax, shrink=0.6, pad=0.02)
-    cbar.set_label('Orbital Speed', fontsize=8, color='#8899cc')
-    cbar.ax.yaxis.set_tick_params(color='#4a5a88')
+    # ── RIGHT: Distance and speed over time ─────────────────
+    for panel, values, name, line in ((ax_r, r, 'Distance from the Sun (AU)', color),
+                                      (ax_v, v, 'Orbital speed (AU/day)', '#5b95d6')):
+        panel.plot(t, values, color=line, linewidth=2)
+        panel.set_title(name)
+        panel.margins(x=0.01, y=0.12)
+    ax_r.tick_params(labelbottom=False)
+    ax_v.set_xlabel('Time (days)')
 
-    ax.set_xlabel('X (AU)')
-    ax.set_ylabel('Y (AU)')
-    ax.set_title(f'{body} — Orbital Path', fontsize=11)
-    ax.legend(fontsize=8, loc='upper right')
-    ax.set_aspect('equal')
-    
-    # Auto-scale axes with padding to prevent overflow
-    x_range = max(abs(x.min()), abs(x.max()))
-    y_range = max(abs(y.min()), abs(y.max()))
-    max_range = max(x_range, y_range) * 1.15  # 15% padding
-    ax.set_xlim(-max_range, max_range)
-    ax.set_ylim(-max_range, max_range)
-
-    # ── RIGHT: Distance & Speed vs Time ─────────────────────
-    ax2 = axes[1]
-    ax2.grid(True, alpha=0.3)
-
-    # Distance line
-    ax2.plot(t, r, color=color, linewidth=2,
-             label='Distance (AU)', alpha=0.9)
-    ax2.set_xlabel('Time (days)')
-    ax2.set_ylabel('Distance from Sun (AU)', color=color)
-    ax2.tick_params(axis='y', labelcolor=color)
-
-    # Speed on twin axis
-    ax2b = ax2.twinx()
-    ax2b.plot(t, v, color='#ff4f9a', linewidth=1.5,
-              alpha=0.8, linestyle='--', label='Speed')
-    ax2b.set_ylabel('Orbital Speed (AU/day)', color='#ff4f9a')
-    ax2b.tick_params(axis='y', labelcolor='#ff4f9a')
-
-    # Add orbital elements as text box
-    elems = orbit_data.get('elements', {})
-    info = (f"a = {elems.get('semi_major_axis_au','?')} AU\n"
-            f"e = {elems.get('eccentricity','?')}\n"
-            f"T = {elems.get('period_days','?')} days\n"
-            f"q = {elems.get('perihelion_au','?')} AU\n"
-            f"Q = {elems.get('aphelion_au','?')} AU")
-    ax2.text(0.02, 0.97, info,
-             transform=ax2.transAxes,
-             fontsize=8, verticalalignment='top',
-             bbox=dict(boxstyle='round', facecolor='#02030a',
-                      alpha=0.8, edgecolor='#1a2550'),
-             color='#e8eeff', family='monospace')
-
-    ax2.set_title('Distance & Speed vs Time', fontsize=11)
-    lines1, labs1 = ax2.get_legend_handles_labels()
-    lines2, labs2 = ax2b.get_legend_handles_labels()
-    ax2.legend(lines1 + lines2, labs1 + labs2,
-               fontsize=8, loc='lower right')
-
-    plt.tight_layout()
+    rows = (('Semi-major axis', 'semi_major_axis_au', ' AU'), ('Eccentricity', 'eccentricity', ''), ('Period', 'period_days', ' days'),
+            ('Perihelion', 'perihelion_au', ' AU'), ('Aphelion', 'aphelion_au', ' AU'))
+    fig.supxlabel('     '.join(f"{name} {elems.get(key, '?')}{unit}" for name, key, unit in rows),
+                  x=0.012, ha='left', fontsize=13, color=TEXT_DIM)
     return fig_to_base64(fig)
+
 
 def plot_hohmann(transfer_data):
     """Plot Hohmann transfer orbit between two planets"""
-    fig, ax = plt.subplots(figsize=(9, 9))
-    ax.grid(True, alpha=0.3)
-    ax.set_facecolor('#030510')
+    fig, ax = plt.subplots(figsize=(9, 9), layout='constrained')
 
     r1 = transfer_data['r1_au']
     r2 = transfer_data['r2_au']
     body1 = transfer_data['from'].title()
     body2 = transfer_data['to'].title()
-
-    # Draw circular orbits
-    theta = np.linspace(0, 2*np.pi, 300)
-    ax.plot(r1*np.cos(theta), r1*np.sin(theta),
-            color='#4fffb0', linewidth=1.2,
-            alpha=0.5, linestyle=':', label=f'{body1} orbit')
-    ax.plot(r2*np.cos(theta), r2*np.sin(theta),
-            color='#ff6b35', linewidth=1.2,
-            alpha=0.5, linestyle=':', label=f'{body2} orbit')
-
-    # Transfer ellipse
     tx = transfer_data['transfer_x']
     ty = transfer_data['transfer_y']
-    ax.plot(tx, ty, color='#fff200', linewidth=2.5,
-            alpha=0.9, label='Transfer orbit')
 
-    # Sun
-    ax.scatter([0], [0], s=300, c='#fff200',
-               zorder=10, edgecolors='#ffaa00', linewidth=2)
-    ax.annotate('Sun', (0, 0), xytext=(0.05, 0.05),
-                fontsize=9, color='#fff200')
+    # Circular orbits of the two planets
+    theta = np.linspace(0, 2*np.pi, 300)
+    for radius, body in ((r1, body1), (r2, body2)):
+        ax.plot(radius*np.cos(theta), radius*np.sin(theta), color=body_color(body), linewidth=1.2,
+                alpha=0.6, label=f'{body} orbit')
+    ax.plot(tx, ty, color=SPACECRAFT, linewidth=2.6, label='Transfer orbit')
+    draw_dot(ax, 0, 0, SUN, 260)
+    ax.annotate('Sun', (0, 0), xytext=(14, -4), textcoords='offset points', fontsize=12)
 
-    # Departure point
-    ax.scatter([tx[0]], [ty[0]], s=120, c='#4fffb0',
-               zorder=10, edgecolors='white', linewidth=1)
-    ax.annotate(f'{body1}\n(Departure)',
-                (tx[0], ty[0]), xytext=(8, 8),
-                textcoords='offset points',
-                fontsize=8, color='#4fffb0')
+    for i, body, event, dy in ((0, body1, 'departure', 10), (-1, body2, 'arrival', -18)):
+        draw_dot(ax, tx[i], ty[i], body_color(body), 130)
+        ax.annotate(f'{body}, {event}', (tx[i], ty[i]), xytext=(-12 if tx[i] > 0 else 12, dy),
+                    textcoords='offset points', ha='right' if tx[i] > 0 else 'left', fontsize=12)
 
-    # Arrival point
-    ax.scatter([tx[-1]], [ty[-1]], s=120, c='#ff6b35',
-               zorder=10, edgecolors='white', linewidth=1)
-    ax.annotate(f'{body2}\n(Arrival)',
-                (tx[-1], ty[-1]), xytext=(8, -16),
-                textcoords='offset points',
-                fontsize=8, color='#ff6b35')
+    info = (f"Duration {transfer_data['transfer_days']} days, heliocentric leg only\n"
+            f"Δv₁ {transfer_data['delta_v1_km_s']} km/s ({transfer_data['delta_v1']} AU/yr)\n"
+            f"Δv₂ {transfer_data['delta_v2_km_s']} km/s ({transfer_data['delta_v2']} AU/yr)\n"
+            f"Total Δv {transfer_data['total_delta_v_km_s']} km/s")
+    fig.supxlabel(info, x=0.02, ha='left', fontsize=13, color=TEXT_DIM, linespacing=1.5)
 
-    # Transfer info box
-    info = (f"Transfer: {body1} → {body2}\n"
-            f"Duration: {transfer_data['transfer_days']} days\n"
-            f"Δv₁: {transfer_data['delta_v1_km_s']} km/s ({transfer_data['delta_v1']} AU/yr)\n"
-            f"Δv₂: {transfer_data['delta_v2_km_s']} km/s ({transfer_data['delta_v2']} AU/yr)\n"
-            f"Total Δv: {transfer_data['total_delta_v_km_s']} km/s\n"
-            f"Heliocentric leg only")
-    ax.text(0.02, 0.98, info,
-            transform=ax.transAxes,
-            fontsize=9, verticalalignment='top',
-            bbox=dict(boxstyle='round', facecolor='#02030a',
-                     alpha=0.9, edgecolor='#fff200'),
-            color='#e8eeff', family='monospace')
-
-    ax.set_xlabel('X (AU)')
-    ax.set_ylabel('Y (AU)')
-    ax.set_title(f'Hohmann Transfer: {body1} → {body2}',
-                 fontsize=13, fontweight='bold')
-    ax.legend(fontsize=9, loc='lower right')
-    ax.set_aspect('equal')
-    
-    # Auto-scale to fit both orbits with padding
-    max_r = max(r1, r2) * 1.15
-    ax.set_xlim(-max_r, max_r)
-    ax.set_ylim(-max_r, max_r)
-
-    plt.tight_layout()
+    ax.set_title(f'Hohmann transfer from {body1} to {body2}', fontsize=15, pad=12)
+    ax.legend(fontsize=11, loc='upper right')
+    square_view(ax, max(r1, r2))
     return fig_to_base64(fig)
+
 
 def plot_multi_orbit(orbits_data, title="Solar System Orbits"):
     """Plot multiple planet orbits on same figure"""
-    fig, ax = plt.subplots(figsize=(10, 10))
-    ax.grid(True, alpha=0.2)
-
+    fig, ax = plt.subplots(figsize=(10, 10), layout='constrained')
+    reach = 0
     for orbit in orbits_data:
         x = np.array(orbit['x'])
         y = np.array(orbit['y'])
-        color = orbit.get('color', '#ffffff')
         body = orbit['body'].title()
+        color = body_color(body, orbit.get('color', '#aaaaaa'))
         a = orbit['elements']['semi_major_axis_au']
-
-        ax.plot(x, y, color=color, linewidth=1.8,
-                alpha=0.8, label=f"{body} (a={a} AU)")
-        ax.scatter([x[0]], [y[0]], s=60, c=color,
-                   zorder=5, edgecolors='white', linewidth=0.5)
-
-    # Sun
-    ax.scatter([0], [0], s=400, c='#fff200',
-               zorder=10, edgecolors='#ffaa00',
-               linewidth=2, label='Sun')
-
-    ax.set_xlabel('X (AU)')
-    ax.set_ylabel('Y (AU)')
-    ax.set_title(title, fontsize=13, fontweight='bold')
-    ax.legend(fontsize=8, loc='upper right')
-    ax.set_aspect('equal')
-    
-    # Auto-scale to fit all orbits
-    max_range = 0
-    for orbit in orbits_data:
-        x = np.array(orbit['x'])
-        y = np.array(orbit['y'])
-        orbit_max = max(abs(x.min()), abs(x.max()), abs(y.min()), abs(y.max()))
-        max_range = max(max_range, orbit_max)
-    max_range *= 1.15  # 15% padding
-    ax.set_xlim(-max_range, max_range)
-    ax.set_ylim(-max_range, max_range)
-
-    plt.tight_layout()
+        ax.plot(x, y, color=color, linewidth=1.6)
+        draw_dot(ax, x[0], y[0], color, 80, f"{body}, a = {a} AU")
+        reach = max(reach, np.abs(x).max(), np.abs(y).max())
+    draw_dot(ax, 0, 0, SUN, 260, 'Sun')
+    ax.set_title(title, fontsize=15, pad=12)
+    square_view(ax, reach)
+    ax.legend(fontsize=11, loc='upper right')
     return fig_to_base64(fig)
 
 # ── TEST ──────────────────────────────────────────────────────

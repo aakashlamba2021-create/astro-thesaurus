@@ -1123,6 +1123,65 @@
       display: none;
     }
 
+    .dock-body > .hint {
+      padding-top: 4px;
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px 28px;
+      margin-bottom: 10px;
+    }
+
+    .metric b {
+      display: block;
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 28px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .metric span {
+      font-size: 13px;
+      color: var(--text-dim);
+    }
+
+    .metric p {
+      font-size: 13px;
+      line-height: 1.4;
+      color: var(--text-faint);
+    }
+
+    .etable {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      line-height: 25px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .etable th {
+      position: sticky;
+      top: 0;
+      background: var(--surface);
+      font-weight: 400;
+      color: var(--text-faint);
+    }
+
+    .etable :is(th, td) {
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .etable :is(th, td):is(:first-child, :last-child) {
+      text-align: left;
+    }
+
+    .etable :is(th, td):last-child {
+      padding-left: 28px;
+    }
+
     .mini-charts {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1653,6 +1712,15 @@
         max-width: 210px;
       }
 
+      .mini-charts {
+        grid-template-columns: 1fr;
+        height: 420px;
+      }
+
+      .dock-body {
+        height: 220px;
+      }
+
       #display-menu {
         right: 10px;
         top: 100px;
@@ -1676,7 +1744,19 @@
 
       #playback .slider input {
         flex: 1;
-        min-width: 40px;
+        width: 40px;
+      }
+
+      .wide,
+      .dock-closed :is(#btn-export-csv, #btn-export-json) {
+        display: none;
+      }
+
+      .dock-head {
+        flex-wrap: wrap;
+        height: auto;
+        min-height: 46px;
+        padding: 6px 0;
       }
 
       #date-bar {
@@ -1719,21 +1799,6 @@
       }
     }
 
-    #energy-graph-wrap {
-      position: absolute;
-      right: 14px;
-      bottom: 12px;
-      display: none;
-      padding: 8px;
-      border: 1px solid var(--border);
-      border-radius: var(--r-md);
-      background: var(--glass);
-      font-size: 12px;
-    }
-
-    #energy-graph-wrap.visible {
-      display: block;
-    }
   </style>
 </head>
 
@@ -1756,7 +1821,7 @@
       </div>
       <div class="meta">
         <span id="energy-badge"
-          title="Relative energy error of the integration. It measures numerical quality, not agreement with the real system.">ΔE/E: —</span>
+          title="Relative energy error of the integration. It measures numerical quality, not agreement with the real system.">ΔE/E —</span>
         <span id="hud-engine">REBOUND</span>
         <span id="hud-int"></span>
         <span id="hs-fps-box"><span id="hs-fps">—</span> fps</span>
@@ -1842,15 +1907,11 @@
             <kbd>Space</kbd><span>Pause</span><kbd>R</kbd><span>Reset</span>
             <kbd>T</kbd><span>Trails</span><kbd>L</kbd><span>Labels</span>
             <kbd>G</kbd><span>Glow</span><kbd>C</kbd><span>Speed colours</span>
-            <kbd>E</kbd><span>Energy graph</span><kbd>S</kbd><span>Screenshot</span>
+            <kbd>E</kbd><span>Energy error</span><kbd>S</kbd><span>Screenshot</span>
           </div>
         </div>
         <div id="rec-badge">Recording</div>
         <div id="body-tooltip"></div>
-        <div id="energy-graph-wrap">
-          <div>Energy error</div>
-          <canvas id="energy-canvas" width="180" height="50"></canvas>
-        </div>
       </div>
 
       <!-- Charts view -->
@@ -1908,7 +1969,7 @@
           <span class="sl-val" id="spd-v">1×</span>
         </label>
         <span class="grow"></span>
-        <button class="btn" id="btn-nasa" title="Load today&#39;s real planetary positions from NASA JPL Horizons">NASA positions</button>
+        <button class="btn" id="btn-nasa" title="Load today&#39;s real planetary positions from NASA JPL Horizons"><span>NASA<span class="wide"> positions</span></span></button>
         <button class="btn icon icon-only" id="btn-screenshot" title="Save the view as PNG">Screenshot</button>
         <button class="btn icon icon-only" id="btn-record" title="Record the simulation as WebM video">Record</button>
 
@@ -1941,12 +2002,32 @@
       <!-- Results under the view -->
       <section id="dock" aria-label="Results">
         <div class="dock-head">
+          <button class="btn dock-tab" id="btn-overtime" aria-pressed="true" title="Energy error and the orbit of the selected body over time (E)">Over time</button>
           <button class="btn dock-tab" id="btn-accuracy" title="Numerical error and comparison with reference data">Accuracy</button>
           <button class="btn dock-tab" id="btn-elems" title="Current orbital elements of every body">Elements</button>
           <span class="grow"></span>
           <button class="btn icon" id="btn-export-csv" title="Positions, speeds and orbital elements over time, for a spreadsheet">CSV</button>
           <button class="btn icon" id="btn-export-json" title="The same data with units, sources and notes, for programs">JSON</button>
+          <button class="btn icon icon-only" id="dock-toggle" title="Show or hide these results">Results</button>
         </div>
+        <div class="dock-body" id="dock-overtime">
+          <div class="mini-charts">
+            <div class="mini" id="energy-graph-wrap">
+              <div class="mini-head"><span>Energy error</span><b id="mini-energy"></b></div>
+              <div class="chart-canvas-box"><canvas id="energy-canvas" role="img" aria-label="Relative energy error over time"></canvas></div>
+            </div>
+            <div class="mini">
+              <div class="mini-head"><span id="mini-a-name">Semi-major axis</span><b id="mini-a"></b></div>
+              <div class="chart-canvas-box"><canvas id="mini-a-chart" role="img" aria-label="Semi-major axis of the selected body over time"></canvas></div>
+            </div>
+            <div class="mini">
+              <div class="mini-head"><span id="mini-e-name">Eccentricity</span><b id="mini-e"></b></div>
+              <div class="chart-canvas-box"><canvas id="mini-e-chart" role="img" aria-label="Eccentricity of the selected body over time"></canvas></div>
+            </div>
+          </div>
+        </div>
+        <div class="dock-body" id="dock-accuracy" hidden></div>
+        <div class="dock-body" id="dock-elements" hidden></div>
       </section>
 
       </main>
@@ -2121,10 +2202,11 @@
       else redraw();
       [['hs-sc', '—'], ['hs-bd', '0'], ['hs-t', '0.000'], ['hud-sc', ''],
       ['hud-int', ''], ['hud-date', 'Date'], ['hud-scale', ''], ['hud-desc', ''],
-      ['energy-badge', 'ΔE/E: —']].forEach(function (kv) { document.getElementById(kv[0]).textContent = kv[1]; });
+      ['energy-badge', 'ΔE/E —']].forEach(function (kv) { document.getElementById(kv[0]).textContent = kv[1]; });
       document.getElementById('energy-badge').style.color = '';
       document.getElementById('empty-state').style.display = '';
       updateBodies(true);
+      drawSmallCharts();
     }
 
     // Calls onOpen with a working connection, opening one if needed
@@ -2236,6 +2318,7 @@
     function resetView() {
       cam.fit = 0; cam.log = false;
       clearTrails();
+      resetDock();
     }
 
     function updateCamera(bodies) {
@@ -2287,11 +2370,10 @@
       recordHistory(data);
       var dE = data.energy_drift, eb = document.getElementById('energy-badge');
       if (typeof dE === 'number') {
-        eb.textContent = 'ΔE/E: ' + dE.toExponential(1);
+        eb.textContent = 'ΔE/E ' + chartNumber(dE);
         eb.style.color = dE < 1e-6 ? '' : dE < 1e-3 ? 'var(--gold)' : 'var(--red)';
-        updateEnergyGraph(dE);
       } else {
-        eb.textContent = 'ΔE/E: n/a'; eb.style.color = '';
+        eb.textContent = 'ΔE/E n/a'; eb.style.color = '';
       }
       updateCamera(bodies);
       updateTrailStore(bodies);
@@ -2548,8 +2630,13 @@
     wireToggle('btn-trail', 'showTrails');
     wireToggle('btn-glow', 'showGlow');
     wireToggle('btn-lbl', 'showLabels');
-    document.getElementById('btn-elems').addEventListener('click', function () { askEngine('get_elements'); });
-    document.getElementById('btn-accuracy').addEventListener('click', function () { if (askEngine('get_accuracy')) setChecking(true); });
+    document.getElementById('btn-elems').addEventListener('click', function () { if (askEngine('get_elements')) showDock('elements', true); });
+    document.getElementById('btn-accuracy').addEventListener('click', function () {
+      if (!askEngine('get_accuracy')) return;
+      setChecking(true);
+      fillDock('accuracy', hint('Checking the numerical error, and the positions against NASA JPL Horizons where that applies…'));
+      showDock('accuracy', true);
+    });
     function setChecking(on) {
       var btn = document.getElementById('btn-accuracy');
       btn.disabled = on; btn.textContent = on ? 'Checking…' : 'Accuracy';
@@ -2617,41 +2704,51 @@
     }
 
     function showElements(elements) {
-      if (!elements || !elements.length) { addNote('Orbital elements', ['There is no orbit to describe in this system.']); return; }
+      var known = (elements || []).filter(function (el) { return !el.error; });
+      if (!known.length) { fillDock('elements', hint('There is no orbit to describe in this system.')); return; }
       var solar = simState.units === 'solar';
       var num = function (v, d) { return typeof v !== 'number' ? '—' : v !== 0 && Math.abs(v) < 0.001 ? v.toExponential(2) : v.toFixed(d); };
-      var rows = [['Body', solar ? 'a (AU)' : 'a', 'e', solar ? 'P (yr)' : 'P', 'inc (°)', 'around']];
-      elements.forEach(function (el) {
-        if (el.error) return;
+      var rows = [['Body', solar ? 'Semi-major axis (AU)' : 'Semi-major axis', 'Eccentricity', solar ? 'Period (yr)' : 'Period', 'Inclination (°)', 'Orbits']];
+      known.forEach(function (el) {
         rows.push([el.name, num(el.a, 4), num(el.e, 4), num(el.P, 4), num(el.inc, 2), el.primary || '—']);
       });
-      var div = addPanel('Orbital Elements');
-      addTable(div, rows);
-      appendMsg(div);
+      var table = document.createElement('table'); table.className = 'etable';
+      rows.forEach(function (cells, i) {
+        var tr = document.createElement('tr');
+        cells.forEach(function (text) { var td = document.createElement(i ? 'td' : 'th'); td.textContent = text; tr.appendChild(td); });
+        table.appendChild(tr);
+      });
+      fillDock('elements', table);
     }
 
     // Each number is shown with what it measures; they are not merged into one score
     function showAccuracy(report) {
-      var div = addPanel('Accuracy'), metrics = report.metrics || {};
+      var box = document.createElement('div'), grid = document.createElement('div'), metrics = report.metrics || {}, short = [];
+      grid.className = 'metrics';
       Object.keys(metrics).forEach(function (key) {
-        var m = metrics[key], p = document.createElement('p'), b = document.createElement('b');
+        var m = metrics[key], card = document.createElement('div'), label = document.createElement('span'), value = document.createElement('b'), note = document.createElement('p');
         var v = typeof m.value === 'number'
           ? (m.value !== 0 && Math.abs(m.value) < 0.01 ? m.value.toExponential(1) : String(+m.value.toFixed(2))) : 'n/a';
         var name = key.replace(/_/g, ' ');
-        b.textContent = name.charAt(0).toUpperCase() + name.slice(1) + ': ' + v + (m.value == null ? '' : ' ' + (m.unit || ''));
-        p.appendChild(b);
-        p.appendChild(document.createTextNode('\n' + m.measures + '. ' + (m.note || '')));
-        p.style.marginTop = '8px';
-        div.appendChild(p);
+        card.className = 'metric';
+        label.textContent = name.charAt(0).toUpperCase() + name.slice(1);
+        value.textContent = v + (m.value == null ? '' : ' ' + (m.unit || ''));
+        note.textContent = m.measures + '. ' + (m.note || '');
+        [label, value, note].forEach(function (part) { card.appendChild(part); });
+        grid.appendChild(card);
+        short.push(label.textContent + ': ' + value.textContent);
       });
-      if (report.error) addText(div, report.error);
+      box.appendChild(grid);
+      if (report.error) box.appendChild(hint(report.error));
       if ((report.limitations || []).length) {
         var d = document.createElement('details'), s = document.createElement('summary');
         d.className = 'msg-sources'; s.textContent = 'What this does not include'; d.appendChild(s);
-        report.limitations.forEach(function (t) { var x = document.createElement('div'); x.textContent = '• ' + t; d.appendChild(x); });
-        div.appendChild(d);
+        report.limitations.forEach(function (t) { var x = document.createElement('div'); x.textContent = t; d.appendChild(x); });
+        box.appendChild(d);
       }
-      appendMsg(div);
+      fillDock('accuracy', box);
+      showDock('accuracy', true);
+      addNote('Accuracy report, shown in full under the view', short.length ? short : [report.error || 'Nothing to report']);
     }
 
     // ── STATUS ───────────────────────────────────────────────────
@@ -3022,7 +3119,7 @@
     }
 
     function clearTrails() {
-      trailStore = {}; energyHistory = []; labelPlace = {};
+      trailStore = {}; labelPlace = {};
     }
 
     // The newest part of a trail, as long as the Trail length setting says
@@ -3069,57 +3166,69 @@
     }
 
     // ================================================================
-    // FEATURE: ENERGY / DRIFT GRAPH
+    // FEATURE: RESULTS UNDER THE VIEW
+    // Three small charts over time, the accuracy report, or the orbital elements
     // ================================================================
-    var energyHistory = [];
-    var MAX_ENERGY_PTS = 180;
-    var egCanvas = null, egCtx = null;
-    var showEnergyGraph = false;
+    var DOCK_TABS = { overtime: 'btn-overtime', accuracy: 'btn-accuracy', elements: 'btn-elems' };
+    var dockTab = 'overtime', dockOpen = true;
 
-    function initEnergyGraph() {
-      egCanvas = document.getElementById('energy-canvas');
-      egCtx = egCanvas.getContext('2d');
-    }
-
-    function updateEnergyGraph(drift) {
-      energyHistory.push(drift);
-      if (energyHistory.length > MAX_ENERGY_PTS) energyHistory.shift();
-      if (showEnergyGraph) drawEnergyGraph();
-    }
-
-    function drawEnergyGraph() {
-      if (!egCtx) return;
-      var W = egCanvas.width, H = egCanvas.height;
-      egCtx.fillStyle = 'rgba(2,6,24,0.0)';
-      egCtx.clearRect(0, 0, W, H);
-      // Grid line at 1e-6 and 1e-3
-      egCtx.strokeStyle = 'rgba(0,220,180,0.08)';
-      egCtx.lineWidth = 1;
-      [0.2, 0.5, 0.8].forEach(function (y) {
-        egCtx.beginPath(); egCtx.moveTo(0, y * H); egCtx.lineTo(W, y * H); egCtx.stroke();
+    function showDock(tab, open) {
+      dockTab = tab; dockOpen = open;
+      document.getElementById('dock').className = open ? '' : 'dock-closed';
+      document.getElementById('dock-toggle').setAttribute('aria-expanded', open);
+      Object.keys(DOCK_TABS).forEach(function (key) {
+        document.getElementById('dock-' + key).hidden = key !== tab;
+        document.getElementById(DOCK_TABS[key]).setAttribute('aria-pressed', open && key === tab);
       });
-      if (energyHistory.length < 2) return;
-      var maxVal = Math.max.apply(null, energyHistory) || 1e-10;
-      egCtx.beginPath();
-      energyHistory.forEach(function (v, i) {
-        var x = (i / (MAX_ENERGY_PTS - 1)) * W;
-        var y = H - (Math.log10(v + 1e-15) - Math.log10(1e-15)) / (Math.log10(maxVal + 1e-15) - Math.log10(1e-15)) * H;
-        y = Math.max(0, Math.min(H, y));
-        i === 0 ? egCtx.moveTo(x, y) : egCtx.lineTo(x, y);
-      });
-      var grad = egCtx.createLinearGradient(0, 0, W, 0);
-      grad.addColorStop(0, 'rgba(0,220,180,0.3)');
-      grad.addColorStop(1, energyHistory[energyHistory.length - 1] > 1e-3 ? '#ff4444' : energyHistory[energyHistory.length - 1] > 1e-6 ? '#ffcc44' : '#00ff88');
-      egCtx.strokeStyle = grad;
-      egCtx.lineWidth = 1.5;
-      egCtx.stroke();
+      resizeCanvas();
+      drawSmallCharts();
     }
 
-    // Toggle energy graph with E key / button
-    function toggleEnergyGraph() {
-      showEnergyGraph = !showEnergyGraph;
-      document.getElementById('energy-graph-wrap').className = showEnergyGraph ? 'visible' : '';
-      if (showEnergyGraph) drawEnergyGraph();
+    // Replaces the text of a results panel
+    function fillDock(tab, node) {
+      var box = document.getElementById('dock-' + tab);
+      while (box.children.length) box.removeChild(box.children[0]);
+      if (node) box.appendChild(node);
+      box.scrollTop = 0;
+    }
+
+    function hint(text) {
+      var p = document.createElement('p'); p.className = 'hint'; p.textContent = text;
+      return p;
+    }
+
+    // Reports describe one moment, so a new or restarted simulation removes them
+    function resetDock() {
+      fillDock('accuracy', hint('Press Accuracy to check the numerical error now.'));
+      fillDock('elements', hint('Press Elements for the orbits at this moment.'));
+      if (dockTab !== 'overtime') showDock('overtime', dockOpen);
+      drawSmallCharts();
+    }
+
+    function drawSmallCharts() {
+      if (!dockOpen || dockTab !== 'overtime') return;
+      var list = simHistory.samples, last = list[list.length - 1], solar = simState.units === 'solar', timeUnit = solar ? ' yr' : '';
+      var body = simState.currentBodies.filter(function (b) { return b.name === selectedBody; })[0];
+      var errors = errorSeries(simHistory).slice(0, 1);
+      errors[0].color = '#8cc8d8';
+      drawChart(document.getElementById('energy-canvas'), errors, { log: true, small: true, timeUnit: timeUnit });
+      document.getElementById('mini-energy').textContent = last && typeof last.energy === 'number' ? chartNumber(last.energy) : '';
+      [['a', 'Semi-major axis', solar ? ' AU' : ''], ['e', 'Eccentricity', '']].forEach(function (row) {
+        var series = body ? elementSeries(simHistory, row[0], body.name) : [{ points: [] }], points = series[0].points, now = points.length ? points[points.length - 1][1] : null;
+        if (body) series[0].color = bodyColor(body);
+        document.getElementById('mini-' + row[0] + '-name').textContent = row[1] + (body ? ', ' + body.name : '');
+        document.getElementById('mini-' + row[0]).textContent = typeof now === 'number' ? chartNumber(now) + row[2] : '';
+        drawChart(document.getElementById('mini-' + row[0] + '-chart'), series, { small: true, timeUnit: timeUnit });
+      });
+    }
+
+    function initDock() {
+      document.getElementById('btn-overtime').addEventListener('click', function () { showDock('overtime', true); });
+      document.getElementById('dock-toggle').addEventListener('click', function () { showDock(dockTab, !dockOpen); });
+      setInterval(function () { if (currentView === 'sim' && simState.playing) drawSmallCharts(); }, 500);
+      window.addEventListener('resize', drawSmallCharts);
+      resetDock();
+      showDock('overtime', innerHeight >= 720 && innerWidth > 760);
     }
 
     // ================================================================
@@ -3214,7 +3323,7 @@
           document.getElementById('btn-lbl').click();
           break;
         case 'e': case 'E':
-          toggleEnergyGraph();
+          showDock('overtime', !(dockOpen && dockTab === 'overtime'));
           break;
         case 'c': case 'C':
           document.getElementById('btn-speed-colors').click();
@@ -3431,12 +3540,12 @@
     }
 
     var LOG_FLOOR = 1e-17;           // an error of exactly 0 is drawn here
-    // options: { log, zero, hoverT }. Returns the plot area, for the pointer
+    // options: { log, small, change, hoverT, timeUnit }. Returns the plot area, for the pointer
     function drawChart(cv, series, options) {
-      var W = cv.parentNode.offsetWidth, H = cv.parentNode.offsetHeight, dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var W = cv.offsetWidth, H = cv.offsetHeight, dpr = Math.min(window.devicePixelRatio || 1, 2);
       if (!W || !H) return null;
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-      var c = cv.getContext('2d'), area = { left: 62, right: W - 12, top: 8, bottom: H - 24 };
+      var c = cv.getContext('2d'), area = { left: 0, right: W - 12, top: 8, bottom: H - 24 };
       c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
       c.font = '12px "IBM Plex Sans Condensed", sans-serif';
       var toY = function (v) { return options.log ? Math.log10(Math.max(v, LOG_FLOOR)) : v; };
@@ -3448,7 +3557,7 @@
         });
       });
       if (!(low <= high) || !(t1 > t0)) {
-        c.fillStyle = '#9aa4bd'; c.textAlign = 'center';
+        c.fillStyle = '#8a92a0'; c.textAlign = 'center';
         c.fillText(t1 > t0 ? 'Not defined for this system' : 'Waiting for data', W / 2, H / 2);
         return null;
       }
@@ -3459,18 +3568,23 @@
         var pad = Math.max((high - low) * 0.08, least);
         low -= pad; high += pad;
       }
+      var ticks = options.log ? { values: [], step: 1 } : niceTicks(low, high, options.small ? 3 : 4);
+      if (options.log) for (var e = low, by = Math.ceil((high - low) / (options.small ? 2 : 5)); e <= high; e += by) ticks.values.push(e);
+      // Enough digits to tell neighbouring ticks apart
+      var digits = Math.max(0, Math.min(12, -Math.floor(Math.log10(ticks.step) + 1e-9)));
+      var names = ticks.values.map(function (v) {
+        return options.log ? '1e' + v : digits > 6 ? v.toExponential(1) : v.toFixed(digits);
+      });
+      area.left = 12 + names.reduce(function (w, name) { return Math.max(w, c.measureText(name).width); }, 0);
+
       var px = function (t) { return area.left + (t - t0) / (t1 - t0) * (area.right - area.left); };
       var py = function (y) { return area.bottom - (y - low) / (high - low) * (area.bottom - area.top); };
 
       c.lineWidth = 1; c.textBaseline = 'middle'; c.textAlign = 'right';
-      var ticks = options.log ? { values: [], step: 1 } : niceTicks(low, high, 4);
-      if (options.log) for (var e = low, by = Math.ceil((high - low) / 5); e <= high; e += by) ticks.values.push(e);
-      // Enough digits to tell neighbouring ticks apart
-      var digits = Math.max(0, Math.min(12, -Math.floor(Math.log10(ticks.step) + 1e-9)));
-      ticks.values.forEach(function (v) {
+      ticks.values.forEach(function (v, i) {
         c.strokeStyle = 'rgba(255,255,255,0.07)'; c.beginPath(); c.moveTo(area.left, py(v)); c.lineTo(area.right, py(v)); c.stroke();
-        c.fillStyle = '#9aa4bd';
-        c.fillText(options.log ? '1e' + v : digits > 6 ? v.toExponential(1) : v.toFixed(digits), area.left - 6, py(v));
+        c.fillStyle = '#8a92a0';
+        c.fillText(names[i], area.left - 8, py(v));
       });
       c.textAlign = 'center'; c.textBaseline = 'top';
       var times = niceTicks(t0, t1, Math.max(2, Math.floor((area.right - area.left) / 110)));
@@ -3799,7 +3913,7 @@
     // ================================================================
     window.addEventListener('load', function () {
       initTooltip();
-      initEnergyGraph();
+      initDock();
       initCharts();
       initDateBar();
       initEditor();
@@ -3875,6 +3989,7 @@
     function selectBody(name) {
       selectedBody = name;
       updateBodies(true);
+      drawSmallCharts();
       if (simState.lastFrame) refreshView();
     }
 

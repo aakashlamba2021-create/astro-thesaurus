@@ -310,3 +310,27 @@ def test_labels_do_not_cover_each_other(tmp_path):
 def test_natural_colours_change_the_drawing_and_not_the_data(tmp_path):
     got = evaluate("(() => { var b = {name: 'Earth', color: '#4fffb0'}; return [bodyColor(b), b.color, bodyColor({name: 'X', color: '#123456'})]; })()", tmp_path)
     assert got == ["#6fa8dc", "#4fffb0", "#123456"]
+
+
+# ── Results under the view ──
+
+def test_the_accuracy_report_keeps_every_number_and_its_meaning(tmp_path):
+    report = ("{metrics: {energy: {value: 2e-16, unit: 'relative', measures: 'Numerical integration error', note: 'Small is good.'},"
+              " position: {value: 33.27, unit: 'km', measures: 'Agreement with NASA', note: ''}, none: {value: null, measures: 'Nothing'}}}")
+    cards = evaluate(f"(showAccuracy({report}), document.getElementById('dock-accuracy').children[0].children[0]"
+                     ".children.map(card => card.children.map(part => part.textContent)))", tmp_path)
+    assert cards == [["Energy", "2.0e-16 relative", "Numerical integration error. Small is good."],
+                     ["Position", "33.27 km", "Agreement with NASA. "], ["None", "n/a", "Nothing. "]]
+
+
+def test_elements_are_listed_with_the_body_they_orbit(tmp_path):
+    rows = evaluate("(showElements([{name: 'P', primary: 'Star', a: 1.5, e: 0.00002, P: 1.8, inc: 3}, {name: 'X', error: 'unbound'}]),"
+                    " document.getElementById('dock-elements').children[0].children.map(r => r.children.map(c => c.textContent)))", tmp_path)
+    assert rows[1:] == [["P", "1.5000", "2.00e-5", "1.8000", "3.00", "Star"]]
+
+
+def test_a_reset_removes_reports_of_the_earlier_run(tmp_path):
+    got = play(RUNNING + "page.$('btn-accuracy').fire('click'); page.ws().reply({type: 'accuracy', data: {metrics: {energy: {value: 1, unit: '', measures: 'M'}}}});"
+               "var full = page.$('dock-accuracy').hidden; page.$('btn-reset').fire('click');"
+               "page.result = [full, page.$('dock-accuracy').hidden, page.$('dock-overtime').hidden]", tmp_path)["result"]
+    assert got == [False, True, False]
