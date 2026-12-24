@@ -18,7 +18,9 @@ import os
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
+import anyio
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -40,6 +42,19 @@ _BASE = os.path.dirname(os.path.abspath(__file__))
 
 MAX_PROMPT_CHARS = 2000
 MAX_WS_MESSAGE_CHARS = 200_000
+
+# Preparing a scenario can wait minutes for the language model or for NASA. It has
+# its own threads, so it cannot use up the ones that advance running simulations.
+_PREPARE_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="prepare")
+# Per connection: the current request, and one that was replaced or cancelled but
+# cannot be interrupted. Of any further requests only the newest is kept.
+MAX_PREPARING = 2
+# Slow REST calls share this many threads and leave the rest for /api/health etc.
+_slow_calls = anyio.CapacityLimiter(16)
+
+
+async def _run_slow(function, *args):
+    return await anyio.to_thread.run_sync(function, *args, limiter=_slow_calls)
 
 
 @app.get("/")
@@ -108,6 +123,8 @@ class SimulationSession:
         self.steps_per_frame = 2
         self.loading = 0            # number of the newest start request
         self.next_frame = 0.0
+        self.preparing = 0          # start requests occupying a thread
+        self.waiting = None         # newest start request without a thread yet
         self.tasks = set()
         self.checking = False       # an accuracy check is running
 
@@ -216,6 +233,7 @@ class SimulationSession:
             self.playing = False
             self.engine = None
             self.loading += 1
+            self.waiting = None
             await self.send("status", message="Stopped")
 
         elif action == "get_elements":
@@ -243,11 +261,23 @@ class SimulationSession:
         self.engine = None
         self.loading += 1
         await self.send("status", message=f"Generating scenario: {prompt}")
+        self.waiting = (self.loading, prompt, msg.get("custom_bodies"))
+        self._prepare_waiting()
 
-        async def prepare(number):
-            result = await asyncio.to_thread(simulation_service.prepare, prompt, msg.get("custom_bodies"))
+    def _prepare_waiting(self):
+        if self.waiting and self.preparing < MAX_PREPARING:
+            request, self.waiting = self.waiting, None
+            self.preparing += 1
+            self._background(self._prepare(*request))
+
+    async def _prepare(self, number, prompt, custom_bodies):
+        try:
+            result = await asyncio.get_running_loop().run_in_executor(
+                _PREPARE_POOL, simulation_service.prepare, prompt, custom_bodies)
             self.inbox.put_nowait(("loaded", number, result))
-        self._background(prepare(self.loading))
+        finally:
+            self.preparing -= 1
+            self._prepare_waiting()
 
     def _background(self, coroutine):
         task = asyncio.create_task(coroutine)
@@ -339,11 +369,15 @@ async def websocket_sim(websocket: WebSocket):
 # ── REST ENDPOINTS ────────────────────────────────────────────
 
 @app.post("/api/simulate")
-def simulate_once(req: SimRequest):
+async def simulate_once(req: SimRequest):
     """
     Non-streaming: generate scenario + compute N frames, return all at once.
     Useful for generating trajectory plots without WebSocket.
     """
+    return await _run_slow(_simulate_once, req)
+
+
+def _simulate_once(req):
     result = simulation_service.prepare(req.prompt)
     if not result["ok"]:
         return JSONResponse({"error": result["error"]}, status_code=400)
@@ -370,13 +404,17 @@ def simulate_once(req: SimRequest):
 
 
 @app.post("/api/chat")
-def chat(req: ChatRequest):
+async def chat(req: ChatRequest):
     """
     Answer a question. Returns text, plot, data, intent and sim_prompt, plus
     sources, answer_type, model and notes (see chat_service.py).
     """
+    return await _run_slow(_chat, req.message)
+
+
+def _chat(message):
     import chat_service
-    return chat_service.answer(req.message)
+    return chat_service.answer(message)
 
 
 @app.get("/api/health")
@@ -403,7 +441,7 @@ def health():
 
 
 @app.get("/api/accuracy")
-def accuracy_check(years: float = Query(0.0, ge=0, le=1000, allow_inf_nan=False)):
+async def accuracy_check(years: float = Query(0.0, ge=0, le=1000, allow_inf_nan=False)):
     """
     Load the solar system from NASA JPL Horizons, optionally integrate
     forward `years` years, then compare orbital elements against known
@@ -411,6 +449,10 @@ def accuracy_check(years: float = Query(0.0, ge=0, le=1000, allow_inf_nan=False)
 
     ?years=N  — integration time before measuring (default 0, at most 1000)
     """
+    return await _run_slow(_accuracy_check, years)
+
+
+def _accuracy_check(years):
     try:
         from orbital_accuracy import compute_accuracy
         engine = simulation_service.load_horizons(simulation_service.SOLAR_SYSTEM_BODIES)
@@ -425,11 +467,15 @@ def accuracy_check(years: float = Query(0.0, ge=0, le=1000, allow_inf_nan=False)
 
 
 @app.get("/api/horizons")
-def horizons_scenario():
+async def horizons_scenario():
     """
     Return a scenario dict built from live NASA JPL Horizons data.
     REBOUND fetches actual positions/velocities for the current time.
     """
+    return await _run_slow(_horizons_scenario)
+
+
+def _horizons_scenario():
     try:
         engine = simulation_service.load_horizons(simulation_service.SOLAR_SYSTEM_BODIES)
         from rebound_engine import jd_to_iso

@@ -225,6 +225,51 @@ def test_other_clients_are_served_during_a_slow_start(client, monkeypatch):
         assert time.monotonic() - begin < 1.0
 
 
+def test_many_slow_starts_cannot_freeze_another_client(client, monkeypatch):
+    real, running, peak = simulation_service.prepare, [], []
+
+    def slow(prompt, custom_bodies=None):
+        if prompt != "slow":
+            return real(prompt, custom_bodies)
+        running.append(1)
+        peak.append(len(running))
+        time.sleep(0.5)
+        running.pop()
+        return {"ok": False, "error": "slow request finished"}
+    monkeypatch.setattr(simulation_service, "prepare", slow)
+    with client.websocket_connect("/ws/sim") as watching, client.websocket_connect("/ws/sim") as busy:
+        start(watching)
+        for _ in range(80):                 # more than there are worker threads
+            busy.send_json({"action": "start", "prompt": "slow"})
+        longest, last = 0, time.monotonic()
+        for _ in range(90):
+            assert watching.receive_json()["type"] == "frame"
+            longest, last = max(longest, time.monotonic() - last), time.monotonic()
+        assert "slow request finished" in until(busy, "error")["message"]     # the newest one is answered
+        assert start(busy)["data"]["N"] == 2
+    assert longest < 0.4
+    assert max(peak) <= websocket_server.MAX_PREPARING
+
+
+def test_health_answers_while_many_chats_are_slow(client, monkeypatch):
+    import chat_service
+    from concurrent.futures import ThreadPoolExecutor
+
+    def slow(message):
+        time.sleep(1.0)
+        return {"text": message}
+    monkeypatch.setattr(chat_service, "answer", slow)
+    monkeypatch.setattr(ollama_client, "status", lambda: {"running": False, "model_installed": False,
+                                                          "message": "off"})
+    with ThreadPoolExecutor(45) as pool:
+        chats = [pool.submit(client.post, "/api/chat", json={"message": "mars"}) for _ in range(45)]
+        time.sleep(0.3)
+        begin = time.monotonic()
+        assert client.get("/api/health").status_code == 200
+        assert time.monotonic() - begin < 0.6
+        assert all(c.result().json() == {"text": "mars"} for c in chats)
+
+
 def test_accuracy_check_does_not_stop_the_stream(client, monkeypatch):
     import orbital_accuracy
     real = orbital_accuracy.compute_accuracy
