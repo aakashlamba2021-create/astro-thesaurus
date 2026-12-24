@@ -68,7 +68,7 @@ const page = {
   state: () => ({
     sent: page.sent(), pause: $('btn-pause').textContent, accuracyDisabled: $('btn-accuracy').disabled,
     accuracy: $('btn-accuracy').textContent, status: $('status-txt').textContent, go: $('sim-go').textContent,
-    scenario: $('hs-sc').textContent, empty: $('empty-state').style.display,
+    messages: $('chat-msgs').children.length, scenario: $('hs-sc').textContent, empty: $('empty-state').style.display,
   }),
 };
 new Function('page', process.argv[3])(page);

@@ -304,6 +304,41 @@ def test_accuracy_check_does_not_stop_the_stream(client, monkeypatch):
         assert kinds.count("frame") > 10
 
 
+@pytest.mark.parametrize("between", ["start", "stop"])
+def test_accuracy_of_a_replaced_simulation_is_not_reported(client, monkeypatch, between):
+    import threading
+
+    import orbital_accuracy
+    release, finished = threading.Event(), threading.Event()
+
+    def check(engine):
+        name = engine.meta["name"]
+        if name.startswith("Binary"):
+            release.wait(10)
+            finished.set()
+        return {"about": name, "metrics": {}}
+    monkeypatch.setattr(orbital_accuracy, "compute_accuracy", check)
+    with client.websocket_connect("/ws/sim") as ws:
+        ws.send_json({"action": "start", "prompt": "binary star system"})
+        until(ws, "frame")
+        ws.send_json({"action": "get_accuracy"})
+        if between == "stop":
+            ws.send_json({"action": "stop"})
+            until_status(ws, "Stopped")
+        ws.send_json({"action": "start", "prompt": "earth moon"})
+        assert until(ws, "scenario")["data"]["name"] == "Earth-Moon System"
+        ws.send_json({"action": "get_accuracy"})        # not blocked by the old check either
+        reports = [until(ws, "accuracy")["data"]["about"]]
+        release.set()
+        assert finished.wait(5)
+        for _ in range(15):
+            msg = ws.receive_json()
+            assert msg["type"] in ("frame", "accuracy")
+            if msg["type"] == "accuracy":
+                reports.append(msg["data"]["about"])
+        assert reports == ["Earth-Moon System"]
+
+
 def test_snapshot_is_independent():
     engine = simulation_service.prepare("earth moon")["engine"]
     copy = engine.snapshot()

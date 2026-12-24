@@ -100,3 +100,17 @@ def test_cancel_does_not_disturb_the_next_start(tmp_path):
     state = play(CANCELLED + "page.start('next'); page.ws().reply({type: 'status', message: 'Stopped'});", tmp_path)
     assert state["go"] == "✕"
     assert "Pause" in play(CANCELLED + "page.start('next'); page.run('Next');", tmp_path)["pause"]
+
+
+REPORT = "page.ws().reply({type: 'accuracy', data: {error: 'REPORT', metrics: {}}});"
+
+
+def test_accuracy_report_is_shown_only_when_expected(tmp_path):
+    asked = RUNNING + "page.$('btn-accuracy').fire('click'); "
+    before = play(asked, tmp_path)
+    after = play(asked + REPORT, tmp_path)
+    assert before["accuracyDisabled"] and not after["accuracyDisabled"] and after["messages"] > before["messages"]
+    # A new start frees the button, and the old report no longer appears
+    replaced = asked + "page.start('solar system'); "
+    assert not play(replaced, tmp_path)["accuracyDisabled"]
+    assert play(replaced + REPORT, tmp_path)["messages"] == play(replaced, tmp_path)["messages"]

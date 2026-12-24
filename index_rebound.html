@@ -1874,6 +1874,7 @@
 
     function setLoading(on) {
       loading = on;
+      if (on) setChecking(false);
       var go = document.getElementById('sim-go');
       go.textContent = on ? '✕' : '▶';
       go.title = on ? 'Cancel' : 'Start simulation';
@@ -1960,7 +1961,9 @@
         if (now - fpsLast >= 1000) { fps = fpsCount; fpsCount = 0; fpsLast = now; document.getElementById('hs-fps').textContent = fps; }
       }
       else if (msg.type === 'elements') { showElements(msg.data); }
-      else if (msg.type === 'accuracy') { setChecking(false); showAccuracy(msg.data); }
+      else if (msg.type === 'accuracy' && document.getElementById('btn-accuracy').disabled) {
+        setChecking(false); showAccuracy(msg.data);     // otherwise it is about a simulation that was replaced
+      }
     }
 
     function showScenario(msg) {
