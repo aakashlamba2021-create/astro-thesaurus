@@ -12,13 +12,16 @@ FIX: Added proper None checks to prevent 'NoneType' object has no attribute 'par
 import contextlib
 import ctypes
 import datetime
+import functools
 import io
 import logging
 import math
 import time
+import urllib.request
 import warnings
 
 import rebound
+import rebound.horizons
 
 from orbital_physics import G_REBOUND, barycentre, find_host
 
@@ -35,6 +38,21 @@ _HEARTBEAT_TYPE = ctypes.CFUNCTYPE(None, ctypes.POINTER(rebound.Simulation))
 
 class SimulationStalled(RuntimeError):
     """The integrator could not advance within its time budget."""
+
+
+# Colour and size of known bodies on screen
+BODY_STYLES = {
+    "Sun":     {"color": "#fff200", "radius": 22, "type": "star",   "mass_hint": 1.0},
+    "Mercury": {"color": "#b5b5b5", "radius": 4,  "type": "planet"},
+    "Venus":   {"color": "#e8cda0", "radius": 6,  "type": "planet"},
+    "Earth":   {"color": "#4fffb0", "radius": 7,  "type": "planet"},
+    "Mars":    {"color": "#ff6b35", "radius": 5,  "type": "planet"},
+    "Jupiter": {"color": "#c88b3a", "radius": 14, "type": "planet"},
+    "Saturn":  {"color": "#e4d191", "radius": 12, "type": "planet"},
+    "Uranus":  {"color": "#7de8e8", "radius": 9,  "type": "planet"},
+    "Neptune": {"color": "#3f54ba", "radius": 9,  "type": "planet"},
+    "Pluto":   {"color": "#c9a87c", "radius": 3,  "type": "planet"},
+}
 
 
 class HorizonsError(RuntimeError):
@@ -54,6 +72,11 @@ def jd_to_iso(jd: float) -> str:
     return (epoch + datetime.timedelta(days=jd - J2000_JD)).strftime("%Y-%m-%d %H:%M")
 
 
+# Without a timeout a stalled connection to NASA would block forever
+rebound.horizons.urlopen = functools.partial(urllib.request.urlopen, timeout=20)
+_horizons_cache = {}
+
+
 def add_from_horizons(sim, name: str, jd: float):
     """
     Add a body at an EXPLICIT epoch.
@@ -61,12 +84,22 @@ def add_from_horizons(sim, name: str, jd: float):
     Without a date REBOUND uses the moment of the first Horizons call and caches
     it for the life of the process, so a long-running server would keep loading
     stale positions. Always passing the date avoids that.
+
+    A body already fetched for exactly this epoch and unit system is reused.
     """
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):   # REBOUND prints progress
-            sim.add(name, date=f"JD{jd:.8f}")
-    except Exception as exc:
-        raise HorizonsError(f"NASA JPL Horizons request for {name!r} failed: {exc}") from exc
+    key = (name, f"{jd:.8f}", tuple(sorted(sim.units.items())))
+    if key not in _horizons_cache:
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):   # REBOUND prints progress
+                sim.add(name, date=f"JD{jd:.8f}")
+        except Exception as exc:
+            raise HorizonsError(f"NASA JPL Horizons request for {name!r} failed: {exc}") from exc
+        if len(_horizons_cache) >= 500:
+            _horizons_cache.clear()
+        p = sim.particles[-1]
+        _horizons_cache[key] = dict(m=p.m, x=p.x, y=p.y, z=p.z, vx=p.vx, vy=p.vy, vz=p.vz)
+    else:
+        sim.add(**_horizons_cache[key])
 
 
 def _sig(value, digits=10):
@@ -472,20 +505,6 @@ class ReboundEngine:
         self.sim.integrator = integrator
         if integrator == "whfast":
             self.sim.dt = 0.001  # 1/1000 yr ≈ 0.365 days
-
-        # Color/size lookup for known bodies
-        BODY_STYLES = {
-            "Sun":     {"color": "#fff200", "radius": 22, "type": "star",   "mass_hint": 1.0},
-            "Mercury": {"color": "#b5b5b5", "radius": 4,  "type": "planet"},
-            "Venus":   {"color": "#e8cda0", "radius": 6,  "type": "planet"},
-            "Earth":   {"color": "#4fffb0", "radius": 7,  "type": "planet"},
-            "Mars":    {"color": "#ff6b35", "radius": 5,  "type": "planet"},
-            "Jupiter": {"color": "#c88b3a", "radius": 14, "type": "planet"},
-            "Saturn":  {"color": "#e4d191", "radius": 12, "type": "planet"},
-            "Uranus":  {"color": "#7de8e8", "radius": 9,  "type": "planet"},
-            "Neptune": {"color": "#3f54ba", "radius": 9,  "type": "planet"},
-            "Pluto":   {"color": "#c9a87c", "radius": 3,  "type": "planet"},
-        }
 
         info = []
         for name in body_names:

@@ -8,13 +8,25 @@ on:
 
 jobs:
   build-and-smoke-test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: "3.11"}
+          - {os: ubuntu-latest, python: "3.13"}
+          - {os: windows-latest, python: "3.13"}
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version-file: .python-version
+          python-version: ${{ matrix.python }}
 
       - name: Install dependencies
         run: |
@@ -28,7 +40,8 @@ jobs:
           mods = [
               'physics_engine', 'orbital_physics', 'query_rag', 'intent_parser',
               'rebound_engine', 'scenario_validator', 'visualizer',
-              'websocket_server', 'orbital_accuracy',
+              'websocket_server', 'orbital_accuracy', 'api_server', 'chat_service',
+              'ai_scenario_generator', 'simulation_service', 'rebuild_balanced',
           ]
           for m in mods:
               importlib.import_module(m)
@@ -42,6 +55,11 @@ jobs:
       - name: Run offline validation suite (unit tests + physics regression checks)
         run: python -m pytest -m "not network" -v
 
+      - name: Build the knowledge database and query it
+        run: |
+          python rebuild_balanced.py
+          python query_rag.py
+
       - name: Run Horizons-dependent validation suite (best-effort)
         continue-on-error: true
         run: python -m pytest -m network -v
@@ -52,5 +70,5 @@ jobs:
       - name: Upload benchmark results
         uses: actions/upload-artifact@v4
         with:
-          name: integrator-benchmark
+          name: integrator-benchmark-${{ matrix.os }}-${{ matrix.python }}
           path: benchmarks/results/
