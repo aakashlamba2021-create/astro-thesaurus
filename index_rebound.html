@@ -939,40 +939,69 @@
     /* ══════ DATE ══════ */
     #date-bar {
       left: 14px;
-      bottom: calc(100% + 36px);
-      width: 324px;
+      bottom: calc(100% + 8px);
+      width: 312px;
+      max-height: calc(100vh - 160px);
+      overflow-y: auto;
       display: flex;
-      flex-wrap: wrap;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .date-row {
+      display: flex;
       align-items: center;
-      gap: 10px 8px;
+      gap: 8px;
     }
 
-    #date-bar .btn,
-    #date-bar .field {
-      height: 34px;
-    }
-
-    #date-day {
+    #date-day,
+    .date-row select,
+    #date-show {
       flex: 1;
       min-width: 0;
     }
 
     #date-time {
-      width: 116px;
+      width: 108px;
     }
 
-    #date-scope,
-    #date-event {
-      flex: 1;
-      min-width: 0;
+    #cal-year {
+      width: 78px;
     }
 
-    #date-bar .check {
-      flex-basis: 100%;
+    #cal-days {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 2px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-faint);
     }
 
-    #date-show {
-      flex: 1;
+    .cal-day {
+      height: 30px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--text);
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+    }
+
+    .cal-day:hover {
+      background: var(--raised);
+    }
+
+    .cal-day[aria-pressed=true] {
+      background: var(--accent);
+      color: #0b0d11;
+      font-weight: 600;
+    }
+
+    .date-steps {
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
     }
 
     /* ══════ CUSTOM SYSTEM ══════ */
@@ -982,7 +1011,7 @@
       display: flex;
       flex-direction: column;
       gap: 12px;
-      padding: 10px 16px 16px;
+      padding: 10px 16px 0;
       overflow-y: auto;
       background: var(--surface);
       border-right: 1px solid var(--border-strong);
@@ -1000,8 +1029,49 @@
       display: none;
     }
 
-    .ed-head,
+    .ed-preview {
+      position: relative;
+      flex-shrink: 0;
+      height: 210px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      background: var(--bg);
+    }
+
+    .ed-preview canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    .ed-preview span {
+      position: absolute;
+      left: 12px;
+      bottom: 8px;
+      font-size: 12px;
+      color: var(--text-faint);
+    }
+
+    /* Start stays in reach while the bodies scroll */
     .ed-foot {
+      position: sticky;
+      bottom: 0;
+      margin-top: auto;
+      padding: 12px 0 16px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+    }
+
+    .ed-foot .btn {
+      width: 100%;
+    }
+
+    #editor-error {
+      margin-bottom: 10px;
+    }
+
+    .ed-head {
       display: flex;
       align-items: center;
       gap: 8px;
@@ -1044,10 +1114,6 @@
     .ed-body .btn {
       margin-top: 10px;
       color: var(--red);
-    }
-
-    .ed-foot .btn {
-      flex: 1;
     }
 
     #editor-bodies {
@@ -1451,6 +1517,10 @@
       font-variant-numeric: tabular-nums;
     }
 
+    .dtable td:first-child::first-letter {
+      text-transform: uppercase;
+    }
+
     .dtable td:first-child {
       padding-right: 12px;
       color: var(--text-dim);
@@ -1747,7 +1817,6 @@
         width: 40px;
       }
 
-      .wide,
       .dock-closed :is(#btn-export-csv, #btn-export-json) {
         display: none;
       }
@@ -1852,20 +1921,26 @@
 
       <!-- Custom system editor, opens over the bodies -->
       <div id="editor-panel" role="dialog" aria-labelledby="editor-title" hidden>
-      <div class="ed-head">
-        <div class="ed-title" id="editor-title">Custom system</div>
-        <button class="btn icon icon-only" id="editor-close" aria-label="Close the editor"></button>
+        <div class="ed-head">
+          <h2 class="ed-title" id="editor-title">Custom system</h2>
+          <button class="btn icon icon-only" id="editor-close" aria-label="Close the editor"></button>
+        </div>
+        <p class="ed-help">One body is the centre and orbits nothing. Every other body orbits it, another body, or the common centre of the bodies above it.</p>
+        <label class="ed-cell">Name of the system<input class="field" id="editor-name" type="text" maxlength="80" value="My system"></label>
+        <div class="ed-preview">
+          <canvas id="editor-preview" role="img" aria-label="Preview of the orbits, seen from above"></canvas>
+          <span id="editor-preview-note"></span>
+        </div>
+        <div id="editor-bodies"></div>
+        <div class="ed-head" id="editor-list-head">
+          <button class="btn icon" id="editor-add">Add a body</button>
+          <button class="btn" id="editor-reset">Restore the example</button>
+        </div>
+        <div class="ed-foot">
+          <div id="editor-error" role="alert"></div>
+          <button class="btn" id="editor-start">Start simulation</button>
+        </div>
       </div>
-      <div class="ed-help">One body is the centre and orbits nothing. Every other body orbits it, another body, or the common centre of the bodies above it. Tilted orbits are easiest to see in the 3D view.</div>
-      <label class="ed-cell">Name of the system<input class="field" id="editor-name" type="text" maxlength="80" value="My system"></label>
-      <div class="ed-head" id="editor-list-head">
-        <button class="btn icon" id="editor-add">Add a body</button>
-        <button class="btn" id="editor-reset">Restore the example</button>
-      </div>
-      <div id="editor-error" role="alert"></div>
-      <div class="ed-foot"><button class="btn" id="editor-start">Start simulation</button></div>
-      <div id="editor-bodies"></div>
-    </div>
 
       <!-- ══════════════ CENTRE: VIEW AND PLAYBACK ══════════════ -->
       <main id="center">
@@ -1969,34 +2044,50 @@
           <span class="sl-val" id="spd-v">1×</span>
         </label>
         <span class="grow"></span>
-        <button class="btn" id="btn-nasa" title="Load today&#39;s real planetary positions from NASA JPL Horizons"><span>NASA<span class="wide"> positions</span></span></button>
+        <button class="btn" id="btn-nasa" title="Load today&#39;s real planetary positions from NASA JPL Horizons">NASA data</button>
         <button class="btn icon icon-only" id="btn-screenshot" title="Save the view as PNG">Screenshot</button>
         <button class="btn icon icon-only" id="btn-record" title="Record the simulation as WebM video">Record</button>
 
         <!-- Positions for a date -->
-        <div class="popover" id="date-bar" hidden>
-      <button class="btn icon icon-only" id="date-prev" title="Go back by one step" aria-label="Go back by one step"></button>
-      <input class="field" type="date" id="date-day" min="1600-01-01" max="2500-12-31" aria-label="Date">
-      <button class="btn icon icon-only" id="date-next" title="Go forward by one step" aria-label="Go forward by one step"></button>
-      <select class="field" id="date-step" aria-label="Step of the arrows">
-        <option value="1 day">1 day</option>
-        <option value="1 month" selected>1 month</option>
-        <option value="1 year">1 year</option>
-        <option value="10 year">10 years</option>
-      </select>
-      <input class="field" type="time" id="date-time" aria-label="Time, UTC">
-      <span class="hint">UTC</span>
-      <select class="field" id="date-scope" aria-label="Planets to show">
-        <option value="solar system">All planets</option>
-        <option value="inner planets">Inner planets</option>
-      </select>
-      <label class="check"><input type="checkbox" id="date-paused" checked> Stay on this date</label>
-      <button class="btn" id="date-show">Show positions</button>
-      <button class="btn" id="date-now">Now</button>
-      <select class="field" id="date-event" aria-label="Notable dates">
-        <option value="">Notable dates…</option>
-      </select>
-    </div>
+        <div class="popover" id="date-bar" role="group" aria-label="Positions for a date" hidden>
+          <div class="date-row">
+            <input class="field" type="date" id="date-day" min="1600-01-01" max="2500-12-31" aria-label="Date">
+            <input class="field" type="time" id="date-time" aria-label="Time, UTC">
+            <span class="hint">UTC</span>
+          </div>
+          <div class="date-row">
+            <button class="btn icon icon-only" id="cal-prev" title="Month before" aria-label="Month before"></button>
+            <select class="field" id="cal-month" aria-label="Month"></select>
+            <input class="field" type="number" id="cal-year" min="1600" max="2500" aria-label="Year">
+            <button class="btn icon icon-only" id="cal-next" title="Month after" aria-label="Month after"></button>
+          </div>
+          <div id="cal-days" role="group" aria-label="Days"></div>
+          <div class="date-row">
+            <select class="field" id="date-scope" aria-label="Planets to show">
+              <option value="solar system">All planets</option>
+              <option value="inner planets">Inner planets</option>
+            </select>
+            <select class="field" id="date-event" aria-label="Notable dates">
+              <option value="">Notable dates…</option>
+            </select>
+          </div>
+          <label class="check"><input type="checkbox" id="date-paused" checked> Stay on this date</label>
+          <div class="date-row">
+            <button class="btn" id="date-show">Show positions</button>
+            <button class="btn" id="date-now">Now</button>
+          </div>
+          <div class="date-row date-steps">
+            <span class="hint">Step by</span>
+            <select class="field" id="date-step" aria-label="Step of the arrows">
+              <option value="1 day">1 day</option>
+              <option value="1 month" selected>1 month</option>
+              <option value="1 year">1 year</option>
+              <option value="10 year">10 years</option>
+            </select>
+            <button class="btn icon icon-only" id="date-prev" title="Go back by one step" aria-label="Go back by one step"></button>
+            <button class="btn icon icon-only" id="date-next" title="Go forward by one step" aria-label="Go forward by one step"></button>
+          </div>
+        </div>
       </div>
 
       <!-- Results under the view -->
@@ -2180,7 +2271,7 @@
       go.setAttribute('aria-label', go.title);
       var nasa = document.getElementById('btn-nasa');
       nasa.disabled = on;
-      nasa.textContent = on ? 'Loading…' : 'NASA positions';
+      nasa.textContent = on ? 'Loading…' : 'NASA data';
     }
 
     function setPlaying(on) {
@@ -2852,7 +2943,15 @@
       });
     }
 
-    var ANSWER_TAGS = { database: 'Database', calculated: 'Calculated', none: 'Assistant' };
+    var ANSWER_TAGS = { database: 'From calculations and stored notes', calculated: 'Calculated', none: 'Assistant' };
+
+    // Without a language model the answer is the best entry followed by the other notes that were found.
+    // The first one is shown; the others open with the sources. Returns [shown, folded]
+    function splitAnswer(content) {
+      var text = content.text || '', cut = text.indexOf('\n\n');
+      if (content.answer_type !== 'database' || cut < 0 || !(content.sources || []).length) return [text, ''];
+      return [text.slice(0, cut), text.slice(cut + 2)];
+    }
 
     // addMsg(type, content, simPrompt)
     // simPrompt: string → adds replay button; null → no replay button
@@ -2865,8 +2964,9 @@
       } else if (type === 'err') {
         div.className = 'msg msg-err'; div.textContent = content;
       } else {
-        div = addPanel(content.answer_type === 'ai' ? 'AI · ' + content.model : ANSWER_TAGS[content.answer_type] || 'AI');
-        addText(div, content.text || '');
+        div = addPanel(content.answer_type === 'ai' ? 'Language model ' + content.model : ANSWER_TAGS[content.answer_type] || 'AI');
+        var parts = splitAnswer(content);
+        addText(div, parts[0]);
         if (content.data) addTable(div, dataRows(content.data));
         if (content.plot) {
           var img = document.createElement('img'); img.className = 'chat-plot'; img.alt = 'Plot for this answer. Click to enlarge';
@@ -2881,13 +2981,14 @@
         }
         if ((content.sources || []).length) {
           var det = document.createElement('details'), sum = document.createElement('summary');
-          det.className = 'msg-sources'; sum.textContent = 'Sources (' + content.sources.length + ')'; det.appendChild(sum);
+          det.className = 'msg-sources'; sum.textContent = (parts[1] ? 'Sources and more notes (' : 'Sources (') + content.sources.length + ')'; det.appendChild(sum);
           content.sources.forEach(function (src) {
             var line = document.createElement('div');
             if (src.kind === 'calculated') line.className = 'calc';
-            line.textContent = '[' + src.n + '] ' + src.title + ' — ' + src.source + (src.cited ? '' : ' (not cited)');
+            line.textContent = '[' + src.n + '] ' + src.title + ', ' + src.source + (src.cited ? '' : ' (not cited)');
             det.appendChild(line);
           });
+          if (parts[1]) { addText(det, parts[1]); det.children[det.children.length - 1].className = 'source-text'; }
           div.appendChild(det);
         }
         if ((content.notes || []).length) {
@@ -3720,13 +3821,68 @@
       setStatus('spin', 'Loading positions for ' + date.replace('T', ' ') + ' UTC…');
     }
 
+    // Days of a month in rows of seven that start on Monday; null fills the days before the first
+    function monthDays(year, month) {
+      var blank = (new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7, count = new Date(Date.UTC(year, month + 1, 0)).getUTCDate(), out = [];
+      for (var i = 0; i < blank; i++) out.push(null);
+      for (var d = 1; d <= count; d++) out.push(d);
+      return out;
+    }
+
+    var calendar = { year: 2000, month: 0 };       // the month on show; the chosen day is the value of date-day
+    function showMonth(year, month) {
+      calendar.year = Math.max(1600, Math.min(2500, year + Math.floor(month / 12)));
+      calendar.month = (month % 12 + 12) % 12;
+      if (year + Math.floor(month / 12) !== calendar.year) calendar.month = calendar.year === 1600 ? 0 : 11;
+      document.getElementById('cal-month').value = String(calendar.month);
+      document.getElementById('cal-year').value = String(calendar.year);
+      var box = document.getElementById('cal-days'), field = document.getElementById('date-day');
+      while (box.children.length) box.removeChild(box.children[0]);
+      ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].forEach(function (name) {
+        var head = document.createElement('span'); head.textContent = name; box.appendChild(head);
+      });
+      monthDays(calendar.year, calendar.month).forEach(function (d) {
+        var cell = document.createElement(d ? 'button' : 'span');
+        if (d) {
+          var date = calendar.year + '-' + pad2(calendar.month + 1) + '-' + pad2(d);
+          cell.type = 'button'; cell.className = 'cal-day'; cell.textContent = d;
+          cell.setAttribute('aria-pressed', date === field.value);
+          cell.setAttribute('aria-label', d + ' ' + MONTHS[calendar.month] + ' ' + calendar.year);
+          cell.addEventListener('click', function () {
+            field.value = date;
+            Array.prototype.forEach.call(box.children, function (other) { if (other.className === 'cal-day') other.setAttribute('aria-pressed', other === cell); });
+          });
+        }
+        box.appendChild(cell);
+      });
+    }
+
+    // Turns the calendar to the month of the chosen date
+    function followDate() {
+      var p = document.getElementById('date-day').value.split('-').map(Number);
+      if (p.length === 3 && p[0] >= 1600 && p[0] <= 2500) showMonth(p[0], p[1] - 1);
+    }
+
+    function initCalendar() {
+      MONTHS.forEach(function (name, i) {
+        var o = document.createElement('option'); o.value = String(i); o.textContent = name; document.getElementById('cal-month').appendChild(o);
+      });
+      document.getElementById('cal-prev').addEventListener('click', function () { showMonth(calendar.year, calendar.month - 1); });
+      document.getElementById('cal-next').addEventListener('click', function () { showMonth(calendar.year, calendar.month + 1); });
+      document.getElementById('cal-month').addEventListener('change', function () { showMonth(calendar.year, Number(this.value)); });
+      document.getElementById('cal-year').addEventListener('change', function () { showMonth(Math.round(Number(this.value)) || calendar.year, calendar.month); });
+      document.getElementById('date-day').addEventListener('input', followDate);
+    }
+
     function setDate(date) {
       document.getElementById('date-day').value = date.slice(0, 10);
       document.getElementById('date-time').value = date.slice(11, 16) || '12:00';
+      followDate();
     }
 
     function initDateBar() {
       var step = document.getElementById('date-step'), events = document.getElementById('date-event');
+      initCalendar();
       setDate(new Date().toISOString());
       NOTABLE_DATES.forEach(function (row) {
         var o = document.createElement('option'); o.value = row[0]; o.textContent = row[0].slice(0, 10) + '  ' + row[1]; events.appendChild(o);
@@ -3736,6 +3892,7 @@
         var date = chosenDate(), by = (step.value || '1 day').split(' ');
         if (!date) { showDate(); return; }
         document.getElementById('date-day').value = shiftDate(date.slice(0, 10), sign * Number(by[0]), by[1]);
+        followDate();
         showDate();
       };
       document.getElementById('date-prev').addEventListener('click', function () { move(-1); });
@@ -3751,6 +3908,7 @@
       var el = document.getElementById(panel), btn = document.getElementById(button);
       el.hidden = open === undefined ? !el.hidden : !open;
       btn.setAttribute('aria-expanded', !el.hidden);
+      if (panel === 'editor-panel') drawPreview();
       resizeCanvas();
     }
 
@@ -3762,10 +3920,10 @@
     var editorBodies = [], edBodyId = 0;
     var MASS_UNITS = { sun: ['Suns', 1], jupiter: ['Jupiters', 9.5458e-4], earth: ['Earths', 3.003e-6], moon: ['Moons', 3.694e-8] };
     var EDITOR_TYPES = {
-      star: ['#fff200', 16], planet: ['#4fffb0', 7], moon: ['#cccccc', 4], comet: ['#aaddff', 3], blackhole: ['#8a5cff', 12],
+      star: ['#ffd98a', 16], planet: ['#6fa8dc', 7], moon: ['#cccccc', 4], comet: ['#aaddff', 3], blackhole: ['#8a5cff', 12],
       neutron: ['#aaddff', 8], dwarf: ['#c9a87c', 6], spacecraft: ['#ffffff', 3],
     };
-    var EDITOR_COLORS = ['#4fffb0', '#ff6b35', '#44aaff', '#e8cda0', '#bf7fff', '#c88b3a', '#7de8e8', '#ff8fc7'];
+    var EDITOR_COLORS = ['#6fa8dc', '#de7650', '#e6ce97', '#b49be0', '#8fc99a', '#d3a06e', '#9ad6db', '#e39ab8'];
     // key, label, lowest, highest
     var EDITOR_ORBIT = [
       ['a', 'Distance a (AU)', 1e-6, 1e6], ['e', 'Eccentricity e', 0, 0.999], ['inc', 'Inclination (°)', 0, 180],
@@ -3838,7 +3996,7 @@
         var el = document.createElement('input');
         el.type = number ? 'number' : 'text'; if (number) el.step = 'any'; else el.maxLength = 40;
         el.value = body[key];
-        el.addEventListener('input', function () { body[key] = el.value; });
+        el.addEventListener('input', function () { body[key] = el.value; drawPreview(); });
         return el;
       };
       var choice = function (body, key, options, again) {
@@ -3847,7 +4005,7 @@
         el.value = body[key];
         el.addEventListener('change', function () { 
           body[key] = el.value;
-          if (again) { renderEditor(); document.getElementById(el.id).focus(); }
+          if (again) { renderEditor(); document.getElementById(el.id).focus(); } else drawPreview();
         });
         return el;
       };
@@ -3882,6 +4040,63 @@
           card.appendChild(remove);
         }
         box.appendChild(card);
+      });
+      drawPreview();
+    }
+
+    // Start positions and orbits of the edited system, for the preview only. The server computes the real ones
+    function previewSystem(bodies) {
+      var at = {}, rad = Math.PI / 180, waiting = bodies.slice(), out = [];
+      for (var round = 0; round < bodies.length && waiting.length; round++) {
+        waiting = waiting.filter(function (b) {
+          var o = b.orbit, hosts = o ? [].concat(o.around) : [];
+          if (!hosts.every(function (h) { return at[h]; })) return true;
+          var c = { x: 0, y: 0 }, m = 0;
+          hosts.forEach(function (h) { m += at[h].mass; });
+          hosts.forEach(function (h) { var w = m > 0 ? at[h].mass / m : 1 / hosts.length; c.x += at[h].x * w; c.y += at[h].y * w; });
+          var place = function (angle) {               // true anomaly in radians -> position seen from above
+            var r = o.a * (1 - o.e * o.e) / (1 + o.e * Math.cos(angle)), u = angle + o.periapsis_deg * rad, n = o.node_deg * rad, tilt = Math.cos(o.inclination_deg * rad);
+            return { x: c.x + r * (Math.cos(n) * Math.cos(u) - Math.sin(n) * Math.sin(u) * tilt), y: c.y + r * (Math.sin(n) * Math.cos(u) + Math.cos(n) * Math.sin(u) * tilt) };
+          };
+          var p = o ? place(o.anomaly_deg * rad) : c, path = [];
+          if (o) for (var i = 0; i <= 120; i++) path.push(place(i * Math.PI / 60));
+          at[b.name] = { x: p.x, y: p.y, mass: b.mass };
+          out.push({ name: b.name, type: b.type, color: b.color, radius: b.radius, x: p.x, y: p.y, path: path });
+          return false;
+        });
+      }
+      return waiting.length ? null : out;              // null: bodies that orbit each other in a ring
+    }
+
+    function drawPreview() {
+      var cv = document.getElementById('editor-preview'), W = cv.offsetWidth, H = cv.offsetHeight, dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (!W || !H) return;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      var c = cv.getContext('2d'), request = customBodies(editorBodies), bodies = request.bodies ? previewSystem(request.bodies) : null;
+      c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+      document.getElementById('editor-preview-note').textContent = !bodies ? 'The preview returns when all values are complete' : 'Seen from above';
+      if (!bodies) return;
+      var far = 0, near = Infinity;
+      bodies.forEach(function (b) {
+        b.path.forEach(function (p) { far = Math.max(far, Math.hypot(p.x, p.y)); });
+        var r = Math.hypot(b.x, b.y); if (r > 0) near = Math.min(near, r);
+      });
+      var log = far / near > 8, reach = Math.min(W, H) * 0.42;
+      var at = function (p) {
+        var r = Math.hypot(p.x, p.y), k = r > 0 ? (log ? Math.log(1 + LOG_K * r / far) / Math.log(1 + LOG_K) : r / far) * reach / r : 0;
+        return [W / 2 + p.x * k, H / 2 - p.y * k];
+      };
+      if (log) document.getElementById('editor-preview-note').textContent += ', distances on a log scale';
+      bodies.forEach(function (b) {
+        c.beginPath(); c.setLineDash([4, 4]); c.lineWidth = 1; c.strokeStyle = b.color; c.globalAlpha = 0.7;
+        b.path.forEach(function (p, i) { var q = at(p); if (i) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); });
+        c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
+      });
+      c.font = '12px "IBM Plex Sans", sans-serif'; c.textBaseline = 'middle';
+      bodies.forEach(function (b) {
+        var q = at(b), r = Math.max(2.5, b.radius * 0.45);
+        c.beginPath(); c.arc(q[0], q[1], r, 0, 2 * Math.PI); c.fillStyle = b.color; c.fill();
+        if (bodies.length <= 8) { c.fillStyle = '#c3c9d3'; c.fillText(b.name, q[0] + r + 5, q[1]); }
       });
     }
 

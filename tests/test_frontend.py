@@ -1,4 +1,5 @@
 """Static checks of the web pages: scripts parse, and every element they use exists."""
+import calendar
 import csv
 import io
 import json
@@ -334,3 +335,41 @@ def test_a_reset_removes_reports_of_the_earlier_run(tmp_path):
                "var full = page.$('dock-accuracy').hidden; page.$('btn-reset').fire('click');"
                "page.result = [full, page.$('dock-accuracy').hidden, page.$('dock-overtime').hidden]", tmp_path)["result"]
     assert got == [False, True, False]
+
+
+# ── Calendar, editor preview and folded notes ──
+
+@pytest.mark.parametrize("year, month", [(1600, 2), (1969, 7), (2000, 2), (2100, 2), (2500, 12)])
+def test_the_calendar_puts_days_under_the_right_weekday(tmp_path, year, month):
+    days = evaluate(f"monthDays({year}, {month - 1})", tmp_path)
+    weekday, length = calendar.monthrange(year, month)          # Monday is 0
+    assert days == [None] * weekday + list(range(1, length + 1))
+
+
+def test_the_calendar_stays_inside_the_allowed_years(tmp_path):
+    got = evaluate("[[1600, -1], [2500, 12], [1999, 12], [2000, -1]].map(p => (showMonth(p[0], p[1]), [calendar.year, calendar.month]))", tmp_path)
+    assert got == [[1600, 0], [2500, 11], [2000, 0], [1999, 11]]
+
+
+def test_a_day_picked_in_the_calendar_is_the_date_that_is_asked_for(tmp_path):
+    message = play("page.js('showMonth(1969, 6)'); page.$('cal-days').children.filter(c => c.textContent === 20)[0].fire('click');"
+                   "page.$('date-time').value = '20:17'; page.$('date-show').fire('click'); page.ws().open(); page.result = page.message()", tmp_path)["result"]
+    assert message["date"] == "1969-07-20T20:17"
+
+
+def test_the_editor_preview_matches_the_positions_the_server_computes(tmp_path):
+    from simulation_service import custom_scenario
+    bodies, preview = evaluate("(() => { var b = customBodies(editorBodies).bodies; return [b, previewSystem(b)]; })()", tmp_path)
+    placed = {b["name"]: b for b in custom_scenario("Mine", bodies)["scenario"]["bodies"]}
+    centre = placed["Star"]
+    for shown in preview:
+        real = placed[shown["name"]]
+        assert [shown["x"], shown["y"]] == pytest.approx([real["x"] - centre["x"], real["y"] - centre["y"]], abs=1e-9)
+
+
+def test_retrieved_notes_fold_into_the_sources(tmp_path):
+    source = "[{n: 1, title: 'T', source: 'S', kind: 'calculated'}]"
+    got = evaluate(f"[splitAnswer({{answer_type: 'database', text: 'Answer [1]\\n\\nNote [2]\\n\\nNote [3]', sources: {source}}}),"
+                   f" splitAnswer({{answer_type: 'ai', text: 'One\\n\\nTwo', sources: {source}}}), splitAnswer({{answer_type: 'database', text: 'A\\n\\nB'}})]", tmp_path)
+    # Nothing is dropped, and a language model's answer is never cut
+    assert got == [["Answer [1]", "Note [2]\n\nNote [3]"], ["One\n\nTwo", ""], ["A\n\nB", ""]]
