@@ -10,6 +10,7 @@ FIX: Added proper None checks to prevent 'NoneType' object has no attribute 'par
 """
 
 import contextlib
+import copy
 import ctypes
 import datetime
 import functools
@@ -186,6 +187,15 @@ class ReboundEngine:
         self._L0 = 0.0
         self.collisions = 0
     
+    def snapshot(self):
+        """Independent copy of the current state, for reading in another thread."""
+        other = copy.copy(self)
+        if self.sim is not None:
+            other.sim = self.sim.copy()
+            for ours, theirs in zip(self.sim.particles, other.sim.particles):
+                theirs.name = ours.name
+        return other
+
     def reset(self):
         """
         Return to the exact initial state.

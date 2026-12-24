@@ -246,6 +246,9 @@ def validate_scenario(scenario: dict, auto_fix: bool = False, request: str = "")
         if orbit is None:
             continue
         kind = classify_eccentricity(orbit["e"])
+        if kind == "parabolic" and abs(orbit["speed"] / orbit["v_escape"] - 1) > 1e-3:
+            # Moving straight at or away from the host gives e = 1 at any energy
+            kind = "hyperbolic" if orbit["speed"] > orbit["v_escape"] else "highly_eccentric"
         # In a compact group of similar masses a two-body orbit is only a snapshot
         chaotic = result["system_type"] == "multiple" and \
             (body.get("mass", 0) or 0) > COMPARABLE_MASS_RATIO * host["mass"]

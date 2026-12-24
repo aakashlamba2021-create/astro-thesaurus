@@ -19,8 +19,8 @@ import re
 import catalog
 import config
 import ollama_client
-from orbital_physics import G_REBOUND
-from scenario_validator import ScenarioError, normalize_scenario, validate_scenario
+from orbital_physics import G_REBOUND, barycentre
+from scenario_validator import ScenarioError, _number, normalize_scenario, validate_scenario
 
 log = logging.getLogger(__name__)
 
@@ -31,23 +31,20 @@ SCENARIO_SYSTEM_PROMPT = """You are a physics simulation expert. Convert any use
 
 Return ONLY valid JSON. No explanation. No markdown. Just the JSON object.
 
-CRITICAL: For circular orbits, ALWAYS use the formula:
-  v = 2π * sqrt(M/r)
-  
-where M is the central body mass in solar masses, and r is the orbital radius in AU.
+HOW TO PLACE BODIES
+Give every body that orbits something an "orbit" object. The program computes its position and velocity:
+  "around": name of the body it orbits, or a list of names to orbit their common centre
+  "a": semi-major axis in AU (average distance)
+  "e": eccentricity, 0 = circle, 0.02-0.1 = slightly eccentric, 0.5-0.97 = very elongated. Must be below 1
+  "inclination_deg": tilt of the orbit, usually 0
+The central body has no "orbit" and no position. A moon orbits its planet. The second star of a binary
+orbits the first star.
+Only for flybys, collision courses, escaping or free-falling bodies: leave out "orbit" and give
+"x", "y" (AU) and "vx", "vy" (AU per year) instead. Escape speed at distance r from mass M is 8.89*sqrt(M/r).
 
-Examples:
-- 1 Msun at 1 AU: v = 6.28 AU/yr
-- 1 Msun at 0.05 AU: v = 28.1 AU/yr  
-- 0.001 Msun at 0.1 AU: v = 0.628 AU/yr
-- 3e-6 Msun at 0.00257 AU: v = 0.215 AU/yr (Earth-Moon)
-
-OTHER ORBITS:
-- Eccentric orbit: start at periapsis r = a(1-e) with v = 2π * sqrt(M(1+e)/r)
-- Moon: add the planet's own position and velocity to the moon's orbit around it
-- Comparable masses: place both on opposite sides of the centre of mass, with m1*v1 = m2*v2
-- Keep collisions, escapes and chaos if the user asks for them
-- Never place two bodies at the same position
+TYPICAL VALUES: Sun 1.0, red dwarf 0.1-0.5, neutron star 1.4, Jupiter 0.00095, Neptune 0.00005,
+Earth 0.000003, Mars 0.0000003, Moon 0.00000004 solar masses. Hot Jupiter a = 0.05 AU. Moon a = 0.00257 AU.
+Keep collisions, escapes and chaos if the user asks for them.
 
 JSON FORMAT:
 {
@@ -58,17 +55,11 @@ JSON FORMAT:
   "t_per_frame": 0.005,
   "scale": 180,
   "bodies": [
-    {
-      "name": "Body name",
-      "mass": 1.0,
-      "x": 0.0,
-      "y": 0.0,
-      "vx": 0.0,
-      "vy": 0.0,
-      "color": "#fff200",
-      "radius": 15,
-      "type": "star"
-    }
+    {"name": "Star", "mass": 1.0, "color": "#fff200", "radius": 15, "type": "star"},
+    {"name": "Planet b", "mass": 0.000003, "orbit": {"around": "Star", "a": 1.0, "e": 0.03},
+     "color": "#4fffb0", "radius": 6, "type": "planet"},
+    {"name": "Moon of b", "mass": 0.00000004, "orbit": {"around": "Planet b", "a": 0.00257, "e": 0.05},
+     "color": "#cccccc", "radius": 3, "type": "moon"}
   ]
 }
 
@@ -84,6 +75,67 @@ COLOR GUIDE:
 - Earth-like: "#4fffb0"    Mars-like: "#ff6b35"   Gas giant: "#c88b3a"
 - Black hole: "#220022"    Moon: "#cccccc"        Comet: "#aaddff"
 """
+
+def resolve_orbits(scenario: dict) -> dict:
+    """
+    Replace each body's "orbit" (a, e, around) by the position and velocity at
+    periapsis. Bodies without one keep their coordinates. Raises ScenarioError.
+    """
+    raw = scenario.get("bodies") if isinstance(scenario, dict) else None
+    if not isinstance(raw, list) or not all(isinstance(b, dict) for b in raw):
+        return scenario                      # normalize_scenario explains what is wrong
+    if not any(b.get("orbit") for b in raw):
+        return scenario
+    names = [str(b.get("name")) for b in raw]
+    masses = [_number(b.get("mass"), 0.0, f"{n}: mass", 0.0, 1e12) for n, b in zip(names, raw)]
+    done, active, periods = {}, set(), []
+
+    def place(i):
+        if i in done:
+            return done[i]
+        body, orbit = dict(raw[i]), raw[i].get("orbit")
+        body.pop("orbit", None)
+        if orbit:
+            if not isinstance(orbit, dict):
+                raise ScenarioError(f"{names[i]}: orbit must be an object")
+            if i in active:
+                raise ScenarioError(f"{names[i]} orbits itself through other bodies")
+            active.add(i)
+            around = orbit.get("around") or names[max(range(len(raw)), key=masses.__getitem__)]
+            hosts = around if isinstance(around, list) else [around]
+            missing = [h for h in hosts if str(h) not in names]
+            if missing or names[i] in map(str, hosts):
+                raise ScenarioError(f"{names[i]} orbits {missing[0] if missing else 'itself'!r}, "
+                                    "which is not another body in the list")
+            centre = barycentre([place(names.index(str(h))) for h in hosts], range(len(hosts)))
+            if centre is None:
+                raise ScenarioError(f"{names[i]} orbits something without mass")
+            a = _number(orbit.get("a"), None, f"{names[i]}: a", 1e-9, 1e6)
+            e = _number(orbit.get("e"), 0.0, f"{names[i]}: e", 0.0, 0.999)
+            if a is None:
+                raise ScenarioError(f"{names[i]}: the orbit has no semi-major axis a")
+            inc = math.radians(_number(orbit.get("inclination_deg"), 0.0, f"{names[i]}: inclination", -360, 360))
+            mu = G_REBOUND * (centre["mass"] + masses[i])
+            # Directions are spread by the golden angle so bodies do not start lined up
+            angle, r = math.radians(137.508 * i), a * (1 - e)
+            v = math.sqrt(mu / a * (1 + e) / (1 - e))
+            body.update(x=centre["x"] + r * math.cos(angle), y=centre["y"] + r * math.sin(angle),
+                        z=centre["z"], vx=centre["vx"] - v * math.sin(angle) * math.cos(inc),
+                        vy=centre["vy"] + v * math.cos(angle) * math.cos(inc),
+                        vz=centre["vz"] + v * math.sin(inc))
+            periods.append(2 * math.pi * math.sqrt(a ** 3 / mu))
+            active.discard(i)
+        else:
+            for key in ("x", "y", "z", "vx", "vy", "vz"):
+                body[key] = _number(body.get(key), 0.0, f"{names[i]}: {key}", -1e9, 1e9)
+        body["mass"] = masses[i]
+        done[i] = body
+        return body
+
+    bodies = [place(i) for i in range(len(raw))]
+    # The model cannot judge the time scale; one inner orbit takes about four seconds
+    return {**scenario, "bodies": bodies, "t_per_frame": min(periods) / 120}
+
 
 def generate_scenario_from_text(user_input: str) -> dict:
     """Ask the language model for a scenario, then clean and check it."""
@@ -102,7 +154,7 @@ def generate_scenario_from_text(user_input: str) -> dict:
             return {"ok": False, "error": f"This request needs the language model. {exc}.{hint}",
                     "raw": ""}
         try:
-            scenario = normalize_scenario(ollama_client.extract_json(raw))
+            scenario = normalize_scenario(resolve_orbits(ollama_client.extract_json(raw)))
             break
         except ValueError as exc:       # bad JSON or ScenarioError
             problem = str(exc)

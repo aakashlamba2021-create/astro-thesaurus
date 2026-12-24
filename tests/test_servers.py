@@ -225,6 +225,32 @@ def test_other_clients_are_served_during_a_slow_start(client, monkeypatch):
         assert time.monotonic() - begin < 1.0
 
 
+def test_accuracy_check_does_not_stop_the_stream(client, monkeypatch):
+    import orbital_accuracy
+    real = orbital_accuracy.compute_accuracy
+
+    def slow(engine):
+        time.sleep(0.5)
+        return real(engine)
+    monkeypatch.setattr(orbital_accuracy, "compute_accuracy", slow)
+    with client.websocket_connect("/ws/sim") as ws:
+        start(ws)
+        ws.send_json({"action": "get_accuracy"})
+        kinds = []
+        while "accuracy" not in kinds:
+            kinds.append(ws.receive_json()["type"])
+        assert kinds.count("frame") > 10
+
+
+def test_snapshot_is_independent():
+    engine = simulation_service.prepare("earth moon")["engine"]
+    copy = engine.snapshot()
+    before = copy.get_frame()
+    engine.step(50)
+    assert copy.get_frame()["bodies"] == before["bodies"]
+    assert [b["name"] for b in before["bodies"]] == ["Earth", "Moon"]
+
+
 def test_custom_bodies_keep_the_users_eccentric_orbit(client):
     bodies = [{"name": "Star", "mass": 1, "x": 0, "y": 0, "type": "star"},
               {"name": "Comet", "mass": 1e-9, "x": 10, "y": 0, "vx": 0, "vy": 0.5}]

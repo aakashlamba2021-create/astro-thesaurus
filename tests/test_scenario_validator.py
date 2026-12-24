@@ -167,3 +167,12 @@ def test_display_fields_fall_back_and_physics_is_untouched():
 def test_duplicate_names_are_made_unique():
     out = normalize_scenario({"bodies": [SUN, dict(SUN, x=1), dict(SUN, x=2)]})
     assert [b["name"] for b in out["bodies"]] == ["Sun", "Sun (2)", "Sun (3)"]
+
+
+@pytest.mark.parametrize("speed_factor, kind", [(2.0, "hyperbolic"), (0.5, "highly_eccentric"), (1.0, "parabolic")])
+def test_head_on_motion_is_classified_by_energy(speed_factor, kind):
+    escape = math.sqrt(2 * G_REBOUND * 1.0 / 10)
+    report = validate_scenario({"bodies": [
+        {"name": "Star", "mass": 1.0, "x": 0, "y": 0, "vx": 0, "vy": 0, "type": "star"},
+        {"name": "Rogue", "mass": 0.0, "x": 10, "y": 0, "vx": -speed_factor * escape, "vy": 0}]})
+    assert report["orbits"][0]["type"] == kind

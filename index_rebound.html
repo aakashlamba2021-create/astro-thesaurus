@@ -37,7 +37,7 @@
 
       --text: #eef2fb;
       --text-dim: #9aa4bd;
-      --text-faint: #626c85;
+      --text-faint: #7f8aa6;
       --bright: #ffffff;
 
       /* legacy aliases kept so nothing downstream breaks */
@@ -434,6 +434,11 @@
       transition: all .15s;
       letter-spacing: 0.3px;
       white-space: nowrap;
+    }
+
+    .btn:disabled {
+      opacity: .5;
+      cursor: wait;
     }
 
     .btn:hover {
@@ -1404,8 +1409,176 @@
       border-color: rgba(124, 143, 255, 0.7);
       box-shadow: 0 0 12px rgba(124, 143, 255, 0.35);
     }
+
+    /* ====== DATA SOURCE NOTES AND ANSWER SOURCES ====== */
+    .msg-note {
+      font-size: 11.5px;
+      line-height: 1.6;
+      color: var(--text-dim);
+      padding: 9px 12px;
+      border-left: 2px solid var(--gold);
+      background: var(--gold-soft);
+      border-radius: 0 var(--r-sm) var(--r-sm) 0;
+    }
+
+    .msg-note b {
+      color: var(--gold);
+      font-weight: 600;
+    }
+
+    .msg-note ul {
+      margin: 4px 0 0 16px;
+    }
+
+    .msg-a p {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .msg-sources {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      line-height: 1.6;
+      color: var(--text-dim);
+    }
+
+    .msg-sources summary {
+      cursor: pointer;
+      color: var(--accent);
+    }
+
+    .msg-sources .calc {
+      color: var(--gold);
+    }
+
+    .msg-a .msg-note {
+      margin-top: 10px;
+    }
+
+    /* Keep the plot inside its panel and the welcome card at full height */
+    #plot-wrap {
+      min-height: 0;
+    }
+
+    #plot-img {
+      object-fit: contain;
+    }
+
+    #chat-msgs>* {
+      flex-shrink: 0;
+    }
+
+    /* ====== ACCESSIBILITY ====== */
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    button.wce {
+      text-align: left;
+      width: 100%;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+
+      *,
+      *::before,
+      *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+      }
+    }
+
+    /* ====== SMALLER SCREENS ====== */
+    @media (max-width: 1250px) {
+      .app {
+        grid-template-columns: 1fr 330px;
+      }
+
+      .sim-bar-tag,
+      .hstats .pill,
+      .hs:nth-child(1),
+      .hs:nth-child(4),
+      .logo-sub {
+        display: none;
+      }
+    }
+
+    @media (max-width: 1000px) {
+      .hstats {
+        display: none;
+      }
+    }
+
+    @media (max-width: 760px) {
+
+      html,
+      body {
+        overflow: auto;
+      }
+
+      .app {
+        display: block;
+        height: auto;
+      }
+
+      header {
+        flex-wrap: wrap;
+        gap: 10px;
+        padding: 10px 14px;
+        border-right: none;
+      }
+
+      .sim-bar {
+        flex-basis: 100%;
+        max-width: none;
+      }
+
+      #center {
+        height: 78vh;
+        min-height: 460px;
+      }
+
+      #right {
+        height: 80vh;
+        min-height: 420px;
+        border-left: none;
+        border-top: 1px solid var(--border);
+      }
+
+      #sim-opts {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+      }
+
+      #sim-opts>* {
+        flex-shrink: 0;
+      }
+
+      .vtab {
+        padding: 0 11px;
+      }
+
+      #kb-hint,
+      #watermark,
+      #hud-bl {
+        display: none;
+      }
+
+      /* 16px keeps phones from zooming into the field */
+      #sim-input,
+      #chat-in {
+        font-size: 16px;
+      }
+
+      #sim-canvas-3d {
+        touch-action: none;
+      }
+    }
   </style>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head>
 
 <body>
@@ -1427,8 +1600,9 @@
       <div class="sim-bar">
         <span class="sim-bar-tag">Quick Simulate</span>
         <div class="sim-bar-wrap">
-          <input id="sim-input" type="text" placeholder="Describe any gravitational system…" autocomplete="off">
-          <button id="sim-go">▶</button>
+          <input id="sim-input" type="text" placeholder="Describe any gravitational system…" autocomplete="off"
+            maxlength="2000" aria-label="Describe a system to simulate">
+          <button id="sim-go" title="Start simulation" aria-label="Start simulation">▶</button>
           <!-- Suggestions removed -->
         </div>
       </div>
@@ -1436,10 +1610,10 @@
       <div class="hstats">
         <div class="hs"><span class="hs-l">Scenario</span><span class="hs-v" id="hs-sc">—</span></div>
         <div class="hs"><span class="hs-l">Bodies</span><span class="hs-v" id="hs-bd">0</span></div>
-        <div class="hs"><span class="hs-l">Time</span><span class="hs-v" id="hs-t">0.000</span></div>
+        <div class="hs"><span class="hs-l" id="hs-tl">Time</span><span class="hs-v" id="hs-t">0.000</span></div>
         <div class="hs"><span class="hs-l">FPS</span><span class="hs-v" id="hs-fps">—</span></div>
         <div class="pill">
-          <div class="dot"></div><span class="pill-t">REBOUND</span>
+          <div class="dot"></div><span class="pill-t" id="hs-engine">REBOUND</span>
         </div>
       </div>
     </header>
@@ -1458,7 +1632,8 @@
           </button>
         </div>
         <div class="sec-hdr-sp"></div>
-        <div id="energy-badge" class="sec-hdr-badge">ΔE/E: —</div>
+        <div id="energy-badge" class="sec-hdr-badge"
+          title="Relative energy error of the integration. It measures numerical quality, not agreement with the real system.">ΔE/E: —</div>
       </div>
 
       <!-- Simulation options bar -->
@@ -1469,7 +1644,9 @@
         <button class="btn on" id="btn-trail">◎ Trails</button>
         <button class="btn on" id="btn-glow">✦ Glow</button>
         <button class="btn on" id="btn-lbl">⌖ Labels</button>
-        <button class="btn" id="btn-elems">⊙ Elements</button>
+        <button class="btn" id="btn-elems" title="Current orbital elements of every body">⊙ Elements</button>
+        <button class="btn" id="btn-accuracy" title="Numerical error and comparison with reference data">◉ Accuracy</button>
+        <button class="btn" id="btn-scale" title="Switch between true distances and a log scale that keeps inner orbits visible">⇲ Scale: auto</button>
         <button class="btn" id="btn-3d" title="Toggle 3D view">&#9670; 3D</button>
         <div class="opts-sep"></div>
         <button class="btn-nasa" id="btn-nasa"
@@ -1479,25 +1656,25 @@
         <div class="opts-sep"></div>
         <div class="sl-inline">
           <span class="sl-lbl-s">Speed</span>
-          <input type="range" id="spd-sl" min="1" max="16" value="1">
+          <input type="range" id="spd-sl" aria-label="Simulation speed" min="1" max="16" value="1">
           <span class="sl-val" id="spd-v">1×</span>
         </div>
         <div class="sl-inline" style="margin-left:6px">
           <span class="sl-lbl-s">Trail</span>
-          <input type="range" id="trl-sl" min="1" max="10" value="4">
+          <input type="range" id="trl-sl" aria-label="Trail length" min="1" max="10" value="4">
           <span class="sl-val" id="trl-v">Med</span>
         </div>
       </div>
 
       <!-- Status bar — z-index:10, high contrast, no opacity tricks -->
-      <div id="status-bar">
+      <div id="status-bar" role="status" aria-live="polite">
         <div id="status-dot"></div>
         <span id="status-txt">Ready - Enter a simulation prompt above or ask the AI assistant</span>
       </div>
 
       <!-- Canvas -->
       <div id="canvas-wrap">
-        <canvas id="sim-canvas"></canvas>
+        <canvas id="sim-canvas" role="img" aria-label="Live simulation view"></canvas>
         <div id="sim-canvas-3d" style="display:none;position:absolute;inset:0;"></div>
         <div id="collision-flash"></div>
         <div id="rec-badge">● REC</div>
@@ -1506,12 +1683,14 @@
         <div class="cv-corner bl"></div>
         <div class="cv-corner br"></div>
         <div class="cv-hud" id="hud-tl">
-          <div>Astro Thesaurus // REBOUND v4</div>
+          <div>Astro Thesaurus // <span id="hud-engine">REBOUND</span></div>
           <div id="hud-sc">Awaiting simulation</div>
         </div>
         <div class="cv-hud" id="hud-tr">
           <div id="hud-info">Enter a prompt above</div>
           <div id="hud-int"></div>
+          <div id="hud-date"></div>
+          <div id="hud-scale"></div>
         </div>
         <div class="cv-hud" id="hud-bl">
           <div id="hud-desc"></div>
@@ -1521,7 +1700,7 @@
           <div class="eg-title">ENERGY DRIFT</div>
           <canvas id="energy-canvas" width="180" height="50"></canvas>
         </div>
-        <div id="kb-hint">SPACE pause   R reset   S screenshot   T trails   G glow   E elements</div>
+        <div id="kb-hint">SPACE pause &nbsp; R reset &nbsp; S screenshot &nbsp; T trails &nbsp; G glow &nbsp; L labels &nbsp; E energy graph<br>C speed-color trails</div>
         <div id="watermark">REBOUND</div>
         <div id="empty-state">
           <div class="es-title">Live Simulation</div>
@@ -1552,12 +1731,12 @@
           AI ORBITAL ASSISTANT
         </div>
         <div class="sec-hdr-sp"></div>
-        <span class="sec-hdr-badge">RAG · Llama 3.1</span>
+        <span class="sec-hdr-badge" id="model-badge">RAG</span>
       </div>
 
-      <div id="chat-msgs">
+      <div id="chat-msgs" role="log" aria-label="Conversation">
         <div class="welcome">
-          <div class="wc-title">REBOUND + RAG Active</div>
+          <div class="wc-title">REBOUND + RAG</div>
           <div class="wc-body">Ask anything in plain English. Simulation prompts auto-launch in the viewer.</div>
           <div class="wc-exs"></div>
         </div>
@@ -1571,8 +1750,8 @@
         </div>
         <div class="inp-row">
           <textarea id="chat-in" placeholder="Ask about orbital mechanics, Kepler's laws, exoplanets…"
-            rows="2"></textarea>
-          <button id="send">➤</button>
+            rows="2" maxlength="2000" aria-label="Question for the assistant"></textarea>
+          <button id="send" title="Send" aria-label="Send question">➤</button>
         </div>
       </div>
 
@@ -1586,14 +1765,25 @@
   <script>
     'use strict';
 
-    var API = 'http://localhost:8000';
-    var WS_URL = 'ws://localhost:8000/ws/sim';
+    // websocket_server.py serves this page itself; server_v2.js serves it from
+    // another port, and then the API is on port 8000 of the same computer.
+    var API_CANDIDATES = (function () {
+      var host = location.hostname || '127.0.0.1', list = [];
+      if (location.protocol.indexOf('http') === 0) list.push(location.origin);
+      var other = 'http://' + host + ':8000';
+      if (list[0] !== other) location.port === '3000' ? list.unshift(other) : list.push(other);
+      return list;
+    })();
+    var API = API_CANDIDATES[0];
+    function wsUrl() { return API.replace(/^http/, 'ws') + '/ws/sim'; }
+    var REDUCED_MOTION = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     var ws = null;
     var simState = {
-      playing: true, showTrails: true, showGlow: true, showLabels: true,
-      trailAlpha: 0.12, speedMult: 1, currentBodies: [], scale: 180, scenarioName: '',
-      trails: []   // BUG FIX: was referenced in Reset handler but never declared
+      playing: false, showTrails: true, showGlow: true, showLabels: true,
+      trailAlpha: 0.12, speedMult: 1, currentBodies: [], scenarioName: '',
+      units: 'solar', epoch: null, lastFrame: null,
+      scaleMode: 'auto'   // 'auto' | 'linear' | 'log'
     };
     var fpsCount = 0, fpsLast = Date.now(), fps = 0, currentView = 'sim';
 
@@ -1622,17 +1812,40 @@
           ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - s.vx * s.len / 10, s.y - s.vy * s.len / 10); ctx.stroke();
           return true;
         });
-        requestAnimationFrame(draw);
+        if (!REDUCED_MOTION) requestAnimationFrame(draw);
       }
       rs(); init(); draw();
-      window.addEventListener('resize', function () { rs(); init(); });
+      window.addEventListener('resize', function () { rs(); init(); if (REDUCED_MOTION) draw(); });
     })();
 
     // ── CANVAS ───────────────────────────────────────────────────
     var canvas = document.getElementById('sim-canvas'), ctx = canvas.getContext('2d');
+    var viewW = 0, viewH = 0;     // canvas size in CSS pixels
+    // Only the trails fade over several frames. They have their own layer, so
+    // labels do not smear and glows do not add up from frame to frame.
+    var trailLayer = document.createElement('canvas'), tctx = trailLayer.getContext('2d'), trailPrev = {};
+    function clearTrailLayer() {
+      trailPrev = {};
+      tctx.clearRect(0, 0, viewW, viewH);
+    }
     function resizeCanvas() {
       var w = document.getElementById('canvas-wrap');
-      canvas.width = w.offsetWidth; canvas.height = w.offsetHeight;
+      if (!w.offsetWidth) return;                       // hidden behind the plot view
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      viewW = w.offsetWidth; viewH = w.offsetHeight;
+      canvas.width = Math.round(viewW * dpr); canvas.height = Math.round(viewH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      trailLayer.width = canvas.width; trailLayer.height = canvas.height;
+      tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      redraw();
+    }
+
+    // Repaint the current frame without trails left over from an older view
+    function redraw() {
+      clearTrailLayer();
+      ctx.fillStyle = '#000010';
+      ctx.fillRect(0, 0, viewW, viewH);
+      if (simState.lastFrame) drawFrame(simState.lastFrame);
     }
 
     // ── VIEW TOGGLE ──────────────────────────────────────────────
@@ -1642,6 +1855,7 @@
       document.getElementById('vt-plot').className = v === 'plot' ? 'vtab gold-tab active' : 'vtab gold-tab';
       document.getElementById('canvas-wrap').style.display = v === 'sim' ? 'block' : 'none';
       document.getElementById('plot-wrap').style.display = v === 'plot' ? 'flex' : 'none';
+      if (v === 'sim') resizeCanvas();
       var hdr = document.getElementById('view-hdr');
       hdr.className = v === 'plot' ? 'sec-hdr gold' : 'sec-hdr';
       // update status text only when no sim is running
@@ -1656,116 +1870,209 @@
     // Suggestions UI removed (handlers disabled)
 
     // ── WEBSOCKET ────────────────────────────────────────────────
-    function connectWS(onOpen) {
-      if (ws && ws.readyState < 2) { ws.close(); }
-      setStatus('spin', 'Connecting to REBOUND server…');
-      ws = new WebSocket(WS_URL);
-      ws.onopen = function () { setStatus('ok', 'Connected to REBOUND'); if (onOpen) onOpen(); };
-      ws.onmessage = function (e) { handleWsMessage(JSON.parse(e.data)); };
-      ws.onerror = function () { setStatus('err', 'WebSocket error — is websocket_server.py running?'); };
-      ws.onclose = function () { setStatus('err', 'Disconnected from server'); };
+    var loading = false;
+
+    function setLoading(on) {
+      loading = on;
+      var go = document.getElementById('sim-go');
+      go.textContent = on ? '✕' : '▶';
+      go.title = on ? 'Cancel' : 'Start simulation';
+      go.setAttribute('aria-label', go.title);
+      var nasa = document.getElementById('btn-nasa');
+      nasa.disabled = on;
+      nasa.textContent = on ? '⏳ Loading…' : '🛰 NASA Live';
     }
-    function wsSend(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+
+    function setPlaying(on) {
+      simState.playing = on;
+      var btn = document.getElementById('btn-pause');
+      btn.textContent = on ? '⏸ Pause' : '▶ Play';
+      btn.className = on ? 'btn on' : 'btn';
+    }
+
+    // Calls onOpen with a working connection, opening one if needed
+    function connectWS(onOpen) {
+      if (ws && ws.readyState === 1) { onOpen(); return; }
+      if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; ws.close(); }
+      setStatus('spin', 'Connecting to REBOUND server…');
+      var socket = ws = new WebSocket(wsUrl()), opened = false;
+      socket.onopen = function () { opened = true; onOpen(); };
+      socket.onmessage = function (e) { handleWsMessage(JSON.parse(e.data)); };
+      socket.onclose = function () {
+        ws = null;
+        setLoading(false); setPlaying(false); setChecking(false);
+        setStatus('err', opened
+          ? 'Connection to the server was lost. Press ▶ to start again'
+          : 'Cannot reach the server. Is websocket_server.py running?');
+        checkAPI();
+      };
+    }
+    function wsSend(obj) {
+      if (!ws || ws.readyState !== 1) return false;
+      ws.send(JSON.stringify(obj));
+      return true;
+    }
 
     function handleWsMessage(msg) {
-      if (msg.type === 'status') { setStatus('spin', msg.message); }
-      else if (msg.type === 'error') { setStatus('err', msg.message); addMsg('err', msg.message, null); }
-      else if (msg.type === 'scenario') {
-        var d = msg.data;
-        simState.scale = d.scale || 180; simState.scenarioName = d.name || '?';
-        simState.camOffX = 0; simState.camOffY = 0; simState.manualZoom = false;
-        document.getElementById('hs-sc').textContent = (d.name || '?').slice(0, 12).toUpperCase();
-        document.getElementById('hs-bd').textContent = d.N || '?';
-        document.getElementById('hud-sc').textContent = (d.name || '').toUpperCase();
-        document.getElementById('hud-info').textContent = d.N + ' BODIES';
-        document.getElementById('hud-int').textContent = 'INTEGRATOR: ' + (d.integrator || '').toUpperCase();
-        document.getElementById('hud-desc').textContent = d.description || '';
-        document.getElementById('watermark').textContent = (d.name || '').toUpperCase();
-        document.getElementById('empty-state').style.display = 'none';
-        setStatus('ok', 'Running: ' + d.name + (msg.source === 'ai' ? ' (AI-generated)' : ''));
-        setView('sim'); simState.playing = true;
-        addMsg('sys', (msg.source === 'ai' ? '⚡ AI: ' : '✓ ') + d.name + ' — ' + d.N + ' bodies, ' + (d.integrator || '').toUpperCase(), null);
+      if (msg.type === 'status') {
+        var done = /^(Paused|Resumed|Reset|Stopped)$/.test(msg.message);
+        setStatus(done ? 'ok' : 'spin', msg.message);
       }
+      else if (msg.type === 'error') {
+        // The server pauses a simulation that fails, and keeps the connection
+        if (loading || /^Simulation error/.test(msg.message)) setPlaying(false);
+        setLoading(false);
+        setStatus('err', msg.message); addMsg('err', msg.message, null);
+      }
+      else if (msg.type === 'scenario') { showScenario(msg); }
       else if (msg.type === 'frame') {
         renderFrame(msg.data);
         if (msg.data.collision) {
           triggerCollisionFlash();
           addMsg('sys', '💥 Collision! Bodies merged — ' + msg.data.N + ' remaining', null);
         }
+        (msg.data.events || []).forEach(function (ev) { if (ev.message) addNote('Event', [ev.message]); });
         fpsCount++;
         var now = Date.now();
         if (now - fpsLast >= 1000) { fps = fpsCount; fpsCount = 0; fpsLast = now; document.getElementById('hs-fps').textContent = fps; }
       }
       else if (msg.type === 'elements') { showElements(msg.data); }
+      else if (msg.type === 'accuracy') { setChecking(false); showAccuracy(msg.data); }
+    }
+
+    function showScenario(msg) {
+      var d = msg.data, src = d.data_source || {}, set = function (id, text) {
+        document.getElementById(id).textContent = text;
+      };
+      simState.scenarioName = d.name || '?';
+      simState.units = d.units || 'solar';
+      simState.epoch = src.epoch || null;
+      simState.lastFrame = null;
+      resetView();
+      setLoading(false);
+      set('hs-sc', simState.scenarioName.slice(0, 12).toUpperCase());
+      set('hs-bd', d.N || '?');
+      set('hs-tl', simState.units === 'solar' ? 'Time (yr)' : 'Time');
+      set('hud-sc', simState.scenarioName.toUpperCase());
+      set('hud-info', d.N + ' BODIES');
+      set('hud-int', 'INTEGRATOR: ' + (d.integrator || '').toUpperCase());
+      set('hud-date', '');
+      set('hud-desc', d.description || '');
+      set('watermark', simState.scenarioName.toUpperCase());
+      document.getElementById('empty-state').style.display = 'none';
+      setStatus('ok', 'Running: ' + d.name + (msg.source === 'ai' ? ' (AI-generated)' : ''));
+      setView('sim'); setPlaying(true);
+      addMsg('sys', (msg.source === 'ai' ? '⚡ AI: ' : '✓ ') + d.name + ' — ' + d.N + ' bodies, ' + (d.integrator || '').toUpperCase(), null);
+      addNote('Data: ' + (src.label || msg.source || 'unknown') + (src.epoch ? ', ' + src.epoch : ''), d.notices || []);
     }
 
     // ── RENDER ───────────────────────────────────────────────────
     var TYPE_GLOW = { star: 3.5, giant: 4.5, blackhole: 7, neutron: 6, dwarf: 3, planet: 2.8, debris: 1.5, asteroid: 1.5, moon: 2.5, comet: 4, spacecraft: 2 };
     function hexRgb(h) {
-      h = h.replace('#', ''); if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      h = String(h).replace('#', ''); if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      if (!/^[0-9a-f]{6}$/i.test(h)) return '170,170,170';
       return parseInt(h.slice(0, 2), 16) + ',' + parseInt(h.slice(2, 4), 16) + ',' + parseInt(h.slice(4, 6), 16);
     }
 
+    // ── CAMERA ───────────────────────────────────────────────────
+    // The view is centred on the centre of mass and sized to the largest
+    // distance seen so far, so periodic orbits do not make it pulse.
+    // Systems with a wide range of distances are drawn on a log-radial scale:
+    // directions stay true, distances are compressed. The view says which one
+    // is in use, and the Scale button overrides the choice.
+    var cam = { x: 0, y: 0, z: 0, fit: 0, log: false };
+    var LOG_K = 80;
 
-    // ── AU-TO-PIXEL: sqrt-radial stretch for wide systems ─────────
-    // For systems spanning > 4 AU (solar system scale), linear scale
-    // crushes inner planets. Sqrt radial stretch keeps all bodies
-    // visible while preserving orbital directions.
-    // Tight systems (binaries, TRAPPIST) use normal linear mapping.
-    function auToPixel(ax, ay, cx, cy, scale, span) {
-      if (!simState.stretchScale || span <= 4) {
-        return { px: cx + ax * scale, py: cy + ay * scale };
-      }
-      // Logarithmic stretch: gives inner planets (0.4-1.5 AU) and
-      // outer planets (5-30 AU) both visible separation
-      var r = Math.sqrt(ax * ax + ay * ay);
-      if (r < 1e-9) return { px: cx, py: cy };
-      var angle = Math.atan2(ay, ax);
-      var logR = Math.log(1 + r * 80 / span) / Math.log(1 + 80);
-      var rDisplay = logR * simState.stretchRadius;
-      return {
-        px: cx + Math.cos(angle) * rDisplay,
-        py: cy + Math.sin(angle) * rDisplay
-      };
+    function resetView() {
+      cam.fit = 0; cam.log = false;
+      clearTrails();
     }
-    function renderFrame(data) {
-      var W = canvas.width, H = canvas.height, scale = simState.scale;
-      var cx = W / 2 + (simState.camOffX || 0), cy = H / 2 + (simState.camOffY || 0);
-      ctx.fillStyle = simState.showTrails ? 'rgba(0,0,10,' + simState.trailAlpha + ')' : '#000010';
-      ctx.fillRect(0, 0, W, H);
-      document.getElementById('hs-t').textContent = (data.t || 0).toFixed(3);
-      var dE = data.energy_drift || 0;
-      var eb = document.getElementById('energy-badge');
-      eb.textContent = 'ΔE/E: ' + dE.toExponential(1);
-      eb.style.color = dE < 1e-6 ? '#00ff88' : dE < 1e-3 ? '#ffcc44' : '#ff4444';
-      var bodies = data.bodies || []; simState.currentBodies = bodies;
 
-      // AUTO-SCALE: dynamically fit all bodies into ~70% of canvas each frame
-      if (bodies.length > 1 && !simState.manualZoom) {
-        var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-        bodies.forEach(function (b) {
-          if (b.x < minX) minX = b.x; if (b.x > maxX) maxX = b.x;
-          if (b.y < minY) minY = b.y; if (b.y > maxY) maxY = b.y;
-        });
-        var spanX = maxX - minX, spanY = maxY - minY;
-        var span = Math.max(spanX, spanY, 1e-6); // AU
-        simState.currentSpan = span;
-        simState.stretchScale = span > 2; // log stretch for any multi-AU system
-        if (simState.stretchScale) {
-          simState.stretchRadius = Math.min(W, H) * 0.44;
-          scale = simState.scale;
-        } else {
-          var targetScale = Math.min(W, H) * 0.38 / span;
-          simState.scale = simState.scale * 0.96 + targetScale * 0.04;
-          scale = simState.scale;
-        }
-        // Re-center on centroid
-        var comX = 0, comY = 0, totalM = 0;
-        bodies.forEach(function (b) { var m = b.mass || 1; comX += b.x * m; comY += b.y * m; totalM += m; });
-        simState.camOffX = (simState.camOffX || 0) * 0.96 - (comX / totalM) * scale * 0.04;
-        simState.camOffY = (simState.camOffY || 0) * 0.96 - (comY / totalM) * scale * 0.04;
+    function updateCamera(bodies) {
+      var m = 0, x = 0, y = 0, z = 0;
+      bodies.forEach(function (b) { m += b.mass; x += b.x * b.mass; y += b.y * b.mass; z += (b.z || 0) * b.mass; });
+      if (!(m > 0)) { m = bodies.length || 1; x = y = z = 0; bodies.forEach(function (b) { x += b.x; y += b.y; z += b.z || 0; }); }
+      cam.x = x / m; cam.y = y / m; cam.z = z / m;
+      var far = 0, near = Infinity, heaviest = Math.max.apply(null, bodies.map(function (b) { return b.mass; }));
+      bodies.forEach(function (b) {
+        var r = Math.hypot(b.x - cam.x, b.y - cam.y, (b.z || 0) - cam.z);
+        far = Math.max(far, r);
+        if (b.mass !== heaviest && b.type !== 'star' && b.type !== 'blackhole') near = Math.min(near, r);
+      });
+      if (!(far > 0)) far = 1;
+      var first = cam.fit === 0, was = cam.log;
+      if (first) cam.fit = far;
+      else if (far > cam.fit) { cam.fit = far * 1.05; trailPrev = {}; }
+      else if (far < cam.fit * 0.25) { cam.fit = far * 1.5; clearTrailLayer(); }     // e.g. after a merger
+      if (simState.scaleMode !== 'auto') cam.log = simState.scaleMode === 'log';
+      else if (first) cam.log = far / near > 8;
+      else if (!cam.log) cam.log = far / near > 25;
+      if (first || was !== cam.log) {
+        document.getElementById('hud-scale').textContent = cam.log ? 'LOG DISTANCES' : 'TRUE DISTANCES';
+        clearTrailLayer();
       }
-      var cx = W / 2 + (simState.camOffX || 0), cy = H / 2 + (simState.camOffY || 0);
+    }
+
+    // Distance from the centre of mass -> 0..1 of the view radius
+    function radialFraction(r) {
+      return cam.log ? Math.log(1 + LOG_K * r / cam.fit) / Math.log(1 + LOG_K) : r / cam.fit;
+    }
+
+    // World position -> canvas pixels. North is towards the viewer, so
+    // prograde orbits run anticlockwise.
+    function toPixel(b) {
+      var dx = b.x - cam.x, dy = b.y - cam.y, r = Math.hypot(dx, dy);
+      var k = r > 0 ? radialFraction(r) / r * Math.min(viewW, viewH) * 0.42 : 0;
+      return { px: viewW / 2 + dx * k, py: viewH / 2 - dy * k };
+    }
+
+    function renderFrame(data) {
+      simState.lastFrame = data;
+      var bodies = simState.currentBodies = data.bodies || [];
+      document.getElementById('hs-t').textContent = (data.t || 0).toFixed(3);
+      document.getElementById('hs-bd').textContent = data.N;
+      if (simState.epoch) {
+        var ms = Date.parse(simState.epoch.replace(' UTC', 'Z').replace(' ', 'T')) + data.t * 365.25 * 864e5;
+        document.getElementById('hud-date').textContent = isNaN(new Date(ms)) ? '' : 'DATE: ' + new Date(ms).toISOString().slice(0, 10);
+      }
+      var dE = data.energy_drift, eb = document.getElementById('energy-badge');
+      if (typeof dE === 'number') {
+        eb.textContent = 'ΔE/E: ' + dE.toExponential(1);
+        eb.style.color = dE < 1e-6 ? '#00ff88' : dE < 1e-3 ? '#ffcc44' : '#ff4444';
+        updateEnergyGraph(dE);
+      } else {
+        eb.textContent = 'ΔE/E: n/a'; eb.style.color = '';
+      }
+      updateCamera(bodies);
+      updateTrailStore(bodies);
+      if (mode3D) sync3DBodies(bodies);
+      else drawFrame(data);
+    }
+
+    function updateTrailLayer(bodies) {
+      tctx.globalCompositeOperation = 'destination-out';
+      tctx.fillStyle = 'rgba(0,0,0,' + simState.trailAlpha + ')';
+      tctx.fillRect(0, 0, viewW, viewH);
+      tctx.globalCompositeOperation = 'source-over';
+      tctx.lineCap = 'round';
+      bodies.forEach(function (b) {
+        var to = toPixel(b), from = trailPrev[b.name] || to;
+        tctx.strokeStyle = 'rgba(' + hexRgb(b.color || '#ffffff') + ',0.55)';
+        tctx.lineWidth = Math.max(1.5, Math.min(b.radius || 5, 9) * 0.8);
+        tctx.beginPath(); tctx.moveTo(from.px, from.py); tctx.lineTo(to.px, to.py); tctx.stroke();
+        trailPrev[b.name] = to;
+      });
+    }
+
+    function drawFrame(data) {
+      var W = viewW, H = viewH, bodies = data.bodies || [];
+      ctx.fillStyle = '#000010';
+      ctx.fillRect(0, 0, W, H);
+      if (simState.showTrails && trailColorMode) drawSpeedTrails();
+      else if (simState.showTrails) {
+        updateTrailLayer(bodies);
+        ctx.drawImage(trailLayer, 0, 0, W, H);
+      }
 
       // Z-ORDER FIX: Render stars first (background), then planets by distance
       var sortedBodies = bodies.slice().sort(function (a, b) {
@@ -1779,17 +2086,17 @@
       });
 
       sortedBodies.forEach(function (b) {
-        var _p = auToPixel(b.x, b.y, cx, cy, scale, simState.currentSpan || 1); var px = _p.px, py = _p.py; var r = b.radius || 5;
+        var _p = toPixel(b); var px = _p.px, py = _p.py; var r = b.radius || 5;
         var rgb = hexRgb(b.color || '#ffffff'), gm = TYPE_GLOW[b.type] || 3;
         if (simState.showGlow) {
           var g1 = ctx.createRadialGradient(px, py, 0, px, py, r * gm * 3);
-          g1.addColorStop(0, 'rgba(' + rgb + ',0.10)'); g1.addColorStop(1, 'rgba(' + rgb + ',0)');
+          g1.addColorStop(0, 'rgba(' + rgb + ',0.22)'); g1.addColorStop(1, 'rgba(' + rgb + ',0)');
           ctx.beginPath(); ctx.arc(px, py, r * gm * 3, 0, Math.PI * 2); ctx.fillStyle = g1; ctx.fill();
           var g2 = ctx.createRadialGradient(px, py, 0, px, py, r * gm);
           g2.addColorStop(0, 'rgba(' + rgb + ',0.60)'); g2.addColorStop(0.5, 'rgba(' + rgb + ',0.18)'); g2.addColorStop(1, 'rgba(' + rgb + ',0)');
           ctx.beginPath(); ctx.arc(px, py, r * gm, 0, Math.PI * 2); ctx.fillStyle = g2; ctx.fill();
         }
-        ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fillStyle = b.color || '#ffffff'; ctx.fill();
+        ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fillStyle = 'rgb(' + rgb + ')'; ctx.fill();
         if (r > 4 && simState.showGlow) {
           var gs = ctx.createRadialGradient(px - r * .3, py - r * .3, 0, px, py, r);
           gs.addColorStop(0, 'rgba(255,255,255,0.38)'); gs.addColorStop(0.5, 'rgba(255,255,255,0.08)'); gs.addColorStop(1, 'rgba(255,255,255,0)');
@@ -1802,7 +2109,7 @@
           });
         }
         if (simState.showLabels && bodies.length <= 24) {
-          ctx.font = '500 8.5px "Space Grotesk",sans-serif';
+          ctx.font = '500 10px "Space Grotesk",sans-serif';
           ctx.fillStyle = 'rgba(180,210,255,0.6)';
           ctx.fillText(b.name, px + r + 4, py + 3);
         }
@@ -1810,18 +2117,23 @@
     }
 
     // ── SIM CONTROLS ─────────────────────────────────────────────
-    function startSim(prompt) {
-      var go = document.getElementById('sim-go');
-      go.disabled = true; go.textContent = '⏳';
+    function startSim(prompt, stepsPerFrame) {
+      setLoading(true); setPlaying(false);
       setStatus('spin', 'Requesting: ' + prompt);
       connectWS(function () {
-        wsSend({ action: 'start', prompt: prompt, fps: 30, steps_per_frame: simState.speedMult });
-        go.disabled = false; go.textContent = '▶';
+        // The speed slider is applied by set_speed only, not a second time here
+        wsSend({ action: 'set_speed', multiplier: simState.speedMult });
+        wsSend({ action: 'start', prompt: prompt, fps: 30, steps_per_frame: stepsPerFrame || 1 });
       });
     }
 
     var simInput = document.getElementById('sim-input');
     document.getElementById('sim-go').addEventListener('click', function () {
+      if (loading) {
+        setLoading(false);
+        if (!wsSend({ action: 'stop' })) setStatus('ok', 'Cancelled');
+        return;
+      }
       var p = simInput.value.trim(); if (p) startSim(p);
     });
     simInput.addEventListener('keydown', function (e) {
@@ -1829,25 +2141,48 @@
     });
 
     document.getElementById('btn-pause').addEventListener('click', function () {
-      simState.playing = !simState.playing;
-      wsSend({ action: simState.playing ? 'resume' : 'pause' });
-      this.textContent = simState.playing ? '⏸ Pause' : '▶ Play';
-      this.className = simState.playing ? 'btn on' : 'btn';
+      if (!simState.lastFrame) { setStatus('ok', 'Nothing is running yet. Start a simulation first'); return; }
+      if (wsSend({ action: simState.playing ? 'pause' : 'resume' })) setPlaying(!simState.playing);
+      else setStatus('err', 'Not connected. Press ▶ in the search bar to start again');
     });
     document.getElementById('btn-reset').addEventListener('click', function () {
-      wsSend({ action: 'reset' });
-      simState.trails = [];   // BUG FIX: was iterating undefined array
-      simState.playing = false;
-      var pauseBtn = document.getElementById('btn-pause');
-      pauseBtn.textContent = '▶ Play';
-      pauseBtn.className = 'btn';
+      if (!wsSend({ action: 'reset' })) return;
+      setPlaying(false);
+      resetView();
       ctx.fillStyle = '#000010';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillRect(0, 0, viewW, viewH);
     });
-    document.getElementById('btn-trail').addEventListener('click', function () { simState.showTrails = !simState.showTrails; this.className = simState.showTrails ? 'btn on' : 'btn'; });
-    document.getElementById('btn-glow').addEventListener('click', function () { simState.showGlow = !simState.showGlow; this.className = simState.showGlow ? 'btn on' : 'btn'; });
-    document.getElementById('btn-lbl').addEventListener('click', function () { simState.showLabels = !simState.showLabels; this.className = simState.showLabels ? 'btn on' : 'btn'; });
-    document.getElementById('btn-elems').addEventListener('click', function () { wsSend({ action: 'get_elements' }); });
+    function wireToggle(id, key) {
+      var btn = document.getElementById(id);
+      btn.setAttribute('aria-pressed', simState[key]);
+      btn.addEventListener('click', function () {
+        simState[key] = !simState[key];
+        btn.className = simState[key] ? 'btn on' : 'btn';
+        btn.setAttribute('aria-pressed', simState[key]);
+        if (!mode3D) redraw();
+      });
+    }
+    wireToggle('btn-trail', 'showTrails');
+    wireToggle('btn-glow', 'showGlow');
+    wireToggle('btn-lbl', 'showLabels');
+    document.getElementById('btn-elems').addEventListener('click', function () { askEngine('get_elements'); });
+    document.getElementById('btn-accuracy').addEventListener('click', function () { if (askEngine('get_accuracy')) setChecking(true); });
+    function setChecking(on) {
+      var btn = document.getElementById('btn-accuracy');
+      btn.disabled = on; btn.textContent = on ? '⏳ Checking…' : '◉ Accuracy';
+    }
+    function askEngine(action) {
+      if (simState.lastFrame && wsSend({ action: action })) return true;
+      setStatus('err', 'Start a simulation first');
+      return false;
+    }
+    document.getElementById('btn-scale').addEventListener('click', function () {
+      var next = { auto: 'linear', linear: 'log', log: 'auto' }[simState.scaleMode];
+      simState.scaleMode = next;
+      this.textContent = '⇲ Scale: ' + { auto: 'auto', linear: 'true', log: 'log' }[next];
+      if (next === 'auto') cam.fit = 0;               // decide again
+      if (simState.lastFrame) { updateCamera(simState.lastFrame.bodies || []); mode3D ? sync3DBodies(simState.lastFrame.bodies) : redraw(); }
+    });
     document.getElementById('spd-sl').addEventListener('input', function () {
       simState.speedMult = parseInt(this.value);
       document.getElementById('spd-v').textContent = simState.speedMult + '×';
@@ -1863,28 +2198,77 @@
 
 
     // ── ELEMENTS ─────────────────────────────────────────────────
-    function showElements(elements) {
-      if (!elements || !elements.length) return;
-      var div = document.createElement('div');
-      div.className = 'msg msg-a';
-      div.innerHTML = '<div class="msg-a-tag">Orbital Elements</div>';
+    function addTable(parent, rows) {
       var tbl = document.createElement('table'); tbl.className = 'dtable';
-      var hdr = document.createElement('tr');
-      hdr.innerHTML = '<td><b>Body</b></td><td><b>a (AU)</b></td><td><b>e</b></td><td><b>P (yr)</b></td><td><b>inc (°)</b></td>';
-      tbl.appendChild(hdr);
-      elements.forEach(function (el) {
-        if (el.error) return;
+      rows.forEach(function (cells, i) {
         var tr = document.createElement('tr');
-        tr.innerHTML = '<td>' + el.name + '</td>'
-          + '<td>' + (el.a !== undefined ? el.a.toFixed(4) : '—') + '</td>'
-          + '<td>' + (el.e !== undefined ? el.e.toFixed(4) : '—') + '</td>'
-          + '<td>' + (el.P !== undefined ? el.P.toFixed(4) : '—') + '</td>'
-          + '<td>' + (el.inc !== undefined ? el.inc.toFixed(2) : '—') + '</td>';
+        cells.forEach(function (text) {
+          var td = document.createElement('td');
+          td.textContent = text; tr.appendChild(td);
+        });
         tbl.appendChild(tr);
       });
-      div.appendChild(tbl);
+      parent.appendChild(tbl);
+    }
+    function addPanel(tag) {
+      var div = document.createElement('div'), t = document.createElement('div');
+      div.className = 'msg msg-a'; t.className = 'msg-a-tag'; t.textContent = tag;
+      div.appendChild(t);
+      return div;
+    }
+    function appendMsg(div) {
       var msgs = document.getElementById('chat-msgs');
-      msgs.appendChild(div); msgs.scrollTop = msgs.scrollHeight;
+      msgs.appendChild(div);
+      while (msgs.children.length > 200) msgs.removeChild(msgs.children[1]);   // keep the welcome card
+      msgs.scrollTop = msgs.scrollHeight;
+    }
+    function addNote(title, items) {
+      var div = document.createElement('div'), b = document.createElement('b');
+      div.className = 'msg-note'; b.textContent = title; div.appendChild(b);
+      if (items.length) {
+        var ul = document.createElement('ul');
+        items.forEach(function (text) { var li = document.createElement('li'); li.textContent = text; ul.appendChild(li); });
+        div.appendChild(ul);
+      }
+      appendMsg(div);
+    }
+
+    function showElements(elements) {
+      if (!elements || !elements.length) { addNote('Orbital elements', ['There is no orbit to describe in this system.']); return; }
+      var solar = simState.units === 'solar';
+      var num = function (v, d) { return typeof v !== 'number' ? '—' : v !== 0 && Math.abs(v) < 0.001 ? v.toExponential(2) : v.toFixed(d); };
+      var rows = [['Body', solar ? 'a (AU)' : 'a', 'e', solar ? 'P (yr)' : 'P', 'inc (°)', 'around']];
+      elements.forEach(function (el) {
+        if (el.error) return;
+        rows.push([el.name, num(el.a, 4), num(el.e, 4), num(el.P, 4), num(el.inc, 2), el.primary || '—']);
+      });
+      var div = addPanel('Orbital Elements');
+      addTable(div, rows);
+      appendMsg(div);
+    }
+
+    // Each number is shown with what it measures; they are not merged into one score
+    function showAccuracy(report) {
+      var div = addPanel('Accuracy'), metrics = report.metrics || {};
+      Object.keys(metrics).forEach(function (key) {
+        var m = metrics[key], p = document.createElement('p'), b = document.createElement('b');
+        var v = typeof m.value === 'number'
+          ? (m.value !== 0 && Math.abs(m.value) < 0.01 ? m.value.toExponential(1) : String(+m.value.toFixed(2))) : 'n/a';
+        var name = key.replace(/_/g, ' ');
+        b.textContent = name.charAt(0).toUpperCase() + name.slice(1) + ': ' + v + (m.value == null ? '' : ' ' + (m.unit || ''));
+        p.appendChild(b);
+        p.appendChild(document.createTextNode('\n' + m.measures + '. ' + (m.note || '')));
+        p.style.marginTop = '8px';
+        div.appendChild(p);
+      });
+      if (report.error) addText(div, report.error);
+      if ((report.limitations || []).length) {
+        var d = document.createElement('details'), s = document.createElement('summary');
+        d.className = 'msg-sources'; s.textContent = 'What this does not include'; d.appendChild(s);
+        report.limitations.forEach(function (t) { var x = document.createElement('div'); x.textContent = '• ' + t; d.appendChild(x); });
+        div.appendChild(d);
+      }
+      appendMsg(div);
     }
 
     // ── STATUS ───────────────────────────────────────────────────
@@ -1912,8 +2296,8 @@
       var wrap = document.querySelector('.wc-exs');
       if (!wrap) return;
       ORBITAL_EXAMPLES.forEach(function (ex) {
-        var el = document.createElement('div');
-        el.className = 'wce';
+        var el = document.createElement('button');
+        el.type = 'button'; el.className = 'wce';
         el.textContent = ex.icon + '  ' + ex.label;
         el.title = ex.prompt;
         el.addEventListener('click', function () { fillSim(ex.prompt); });
@@ -1921,23 +2305,66 @@
       });
     })();
 
+    // Finds the API among the candidates and shows which parts are usable
     function checkAPI() {
-      fetch(API + '/api/health')
-        .then(function (r) { return r.json(); })
+      var dot = document.getElementById('api-dot'), lbl = document.getElementById('api-lbl');
+      var probe = function (base) {
+        return fetch(base + '/api/health').then(function (r) { if (!r.ok) throw 0; return r.json(); })
+          .then(function (d) { if (!d.rebound) throw 0; if (!ws) API = base; return d; });
+      };
+      var order = [API].concat(API_CANDIDATES.filter(function (b) { return b !== API; }));
+      order.reduce(function (p, base) { return p.catch(function () { return probe(base); }); }, Promise.reject())
         .then(function (d) {
-          document.getElementById('api-dot').className = 'api-dot on';
-          document.getElementById('api-lbl').textContent = 'REBOUND ' + d.rebound + '  ·  RAG ' + d.rag_docs + ' docs  ·  Online';
+          var ready = d.rag_ready !== false && d.model_installed !== false;
+          dot.className = ready ? 'api-dot on' : 'api-dot wait';
+          lbl.textContent = 'Online  ·  RAG ' + d.rag_docs + ' docs  ·  ' +
+            (d.ollama === false ? 'Ollama is off' : d.model_installed === false ? d.model + ' not installed' : d.model);
+          lbl.title = (d.messages || []).join('\n');
+          document.getElementById('hud-engine').textContent = 'REBOUND ' + d.rebound;
+          document.getElementById('model-badge').textContent = 'RAG · ' + d.model;
         })
         .catch(function () {
-          document.getElementById('api-dot').className = 'api-dot off';
-          document.getElementById('api-lbl').textContent = 'API Offline — run websocket_server.py';
+          dot.className = 'api-dot off'; lbl.title = '';
+          lbl.textContent = 'API Offline — run websocket_server.py';
         });
     }
+
+    // Text with **bold** from the model, added as text nodes (never as HTML)
+    function addText(parent, text) {
+      var p = document.createElement('p');
+      String(text).split(/\*\*(.+?)\*\*/).forEach(function (part, i) {
+        if (!part) return;
+        var node = document.createTextNode(part);
+        if (i % 2) { var b = document.createElement('b'); b.appendChild(node); node = b; }
+        p.appendChild(node);
+      });
+      parent.appendChild(p);
+    }
+
+    var DATA_UNITS = [['_km_s', ' (km/s)'], ['_au_day', ' (AU/day)'], ['_au', ' (AU)'], ['_days', ' (days)']];
+    function dataLabel(key) {
+      for (var i = 0; i < DATA_UNITS.length; i++) {
+        var end = DATA_UNITS[i][0];
+        if (key.slice(-end.length) === end) return key.slice(0, -end.length).replace(/_/g, ' ') + DATA_UNITS[i][1];
+      }
+      return key.replace(/_/g, ' ');
+    }
+    function dataRows(data) {
+      return Object.keys(data).filter(function (k) {
+        // Speeds come in two units; show km/s only
+        return !((k + '_km_s') in data) && !(/_au_day$/.test(k) && k.replace('_au_day', '_km_s') in data);
+      }).map(function (k) {
+        var v = data[k];
+        if (v && typeof v === 'object') v = v.semi_major_axis_au + ' AU, e ' + v.eccentricity + ', ' + v.period_days + ' d';
+        return [dataLabel(k), v];
+      });
+    }
+
+    var ANSWER_TAGS = { database: 'Database', calculated: 'Calculated', none: 'Assistant' };
 
     // addMsg(type, content, simPrompt)
     // simPrompt: string → adds replay button; null → no replay button
     function addMsg(type, content, simPrompt) {
-      var msgs = document.getElementById('chat-msgs');
       var div = document.createElement('div');
       if (type === 'u') {
         div.className = 'msg msg-u'; div.textContent = content;
@@ -1946,21 +2373,11 @@
       } else if (type === 'err') {
         div.className = 'msg msg-err'; div.textContent = content;
       } else {
-        div.className = 'msg msg-a';
-        div.innerHTML = '<div class="msg-a-tag">AI · Llama 3.1</div>';
-        var p = document.createElement('p'); p.textContent = content.text || ''; div.appendChild(p);
-        if (content.data) {
-          var tbl = document.createElement('table'); tbl.className = 'dtable';
-          Object.entries(content.data).forEach(function (kv) {
-            if (typeof kv[1] === 'object') return;
-            var tr = document.createElement('tr');
-            tr.innerHTML = '<td>' + String(kv[0]).replace(/_/g, ' ') + '</td><td>' + kv[1] + '</td>';
-            tbl.appendChild(tr);
-          });
-          div.appendChild(tbl);
-        }
+        div = addPanel(content.answer_type === 'ai' ? 'AI · ' + content.model : ANSWER_TAGS[content.answer_type] || 'AI');
+        addText(div, content.text || '');
+        if (content.data) addTable(div, dataRows(content.data));
         if (content.plot) {
-          var img = document.createElement('img'); img.className = 'chat-plot';
+          var img = document.createElement('img'); img.className = 'chat-plot'; img.alt = 'Plot for this answer. Click to enlarge';
           img.src = 'data:image/png;base64,' + content.plot;
           img.addEventListener('click', function () {
             var pi = document.getElementById('plot-img');
@@ -1970,18 +2387,33 @@
           });
           div.appendChild(img);
         }
+        if ((content.sources || []).length) {
+          var det = document.createElement('details'), sum = document.createElement('summary');
+          det.className = 'msg-sources'; sum.textContent = 'Sources (' + content.sources.length + ')'; det.appendChild(sum);
+          content.sources.forEach(function (src) {
+            var line = document.createElement('div');
+            if (src.kind === 'calculated') line.className = 'calc';
+            line.textContent = '[' + src.n + '] ' + src.title + ' — ' + src.source + (src.cited ? '' : ' (not cited)');
+            det.appendChild(line);
+          });
+          div.appendChild(det);
+        }
+        if ((content.notes || []).length) {
+          var note = document.createElement('div'); note.className = 'msg-note';
+          note.textContent = content.notes.join('\n'); note.style.whiteSpace = 'pre-line';
+          div.appendChild(note);
+        }
         // ── REPLAY BUTTON ─────────────────────────────────────────
         if (simPrompt) {
           var rb = document.createElement('button');
           rb.className = 'btn-replay';
           var label = simPrompt.length > 36 ? simPrompt.slice(0, 36) + '…' : simPrompt;
-          rb.innerHTML = '<span class="btn-replay-icon">↺</span> Replay: ' + label;
+          rb.textContent = '↺ Replay: ' + label;
           (function (sp) { rb.addEventListener('click', function () { startSim(sp); addMsg('sys', '↺ Replaying: ' + sp, null); }); })(simPrompt);
           div.appendChild(rb);
         }
       }
-      msgs.appendChild(div);
-      msgs.scrollTop = msgs.scrollHeight;
+      appendMsg(div);
     }
 
     function addTyping() {
@@ -1992,17 +2424,23 @@
     }
     function removeTyping() { var t = document.getElementById('typing'); if (t) t.remove(); }
 
+    var chatBusy = false;
     function sendMsg() {
       var inp = document.getElementById('chat-in');
-      var msg = inp.value.trim(); if (!msg) return;
+      var msg = inp.value.trim(); if (!msg || chatBusy) return;
+      var send = document.getElementById('send');
       addMsg('u', msg, null); inp.value = '';
-      document.getElementById('send').disabled = true; addTyping();
-      fetch(API + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: msg }) })
-        .then(function (r) { return r.json(); })
+      chatBusy = send.disabled = true; addTyping();
+      var abort = new AbortController(), timer = setTimeout(function () { abort.abort(); }, 300000);
+      fetch(API + '/api/chat', { method: 'POST', signal: abort.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: msg }) })
+        .then(function (r) {
+          if (!r.ok) throw new Error('The server answered with error ' + r.status);
+          return r.json();
+        })
         .then(function (data) {
           removeTyping();
           // pass sim_prompt so replay button appears when AI suggested a simulation
-          addMsg('a', { text: data.text, data: data.data, plot: data.plot }, data.sim_prompt || null);
+          addMsg('a', data, data.sim_prompt || null);
           if (data.plot) {
             var pi = document.getElementById('plot-img');
             pi.src = 'data:image/png;base64,' + data.plot; pi.style.display = 'block';
@@ -2013,12 +2451,13 @@
             addMsg('sys', '⚡ Auto-launching simulation…', null);
             setTimeout(function () { startSim(data.sim_prompt); }, 500);
           }
-          document.getElementById('send').disabled = false;
         })
-        .catch(function () {
-          removeTyping(); addMsg('err', 'Connection failed — is the server running?', null);
-          document.getElementById('send').disabled = false;
-        });
+        .catch(function (e) {
+          removeTyping();
+          addMsg('err', e.name === 'AbortError' ? 'No answer after 5 minutes. Is the language model overloaded?'
+            : e.name === 'TypeError' ? 'Connection failed — is the server running?' : e.message, null);
+        })
+        .then(function () { clearTimeout(timer); chatBusy = send.disabled = false; });
     }
 
     // ── INIT ─────────────────────────────────────────────────────
@@ -2028,9 +2467,7 @@
       document.getElementById('chat-in').addEventListener('keydown', function (e) {
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMsg(); }
       });
-      window.addEventListener('resize', function () {
-        resizeCanvas(); ctx.fillStyle = '#000010'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-      });
+      window.addEventListener('resize', resizeCanvas);
     });
 
     // == COLLISION FLASH ==
@@ -2040,17 +2477,26 @@
       setTimeout(function () { el.classList.remove('flash'); }, 400);
     }
 
+    // The 3D view has its own canvas; screenshots and videos use the visible one
+    function activeCanvas() {
+      if (!mode3D) return canvas;
+      threeRenderer.render(threeScene, threeCamera);     // its pixels are only readable right after drawing
+      return threeRenderer.domElement;
+    }
+
     // == SCREENSHOT ==
     document.getElementById('btn-screenshot').addEventListener('click', function () {
       var out = document.createElement('canvas');
-      out.width = canvas.width; out.height = canvas.height;
+      var view = activeCanvas(), dpr = view.width / (viewW || view.width);
+      out.width = view.width; out.height = view.height;
       var octx = out.getContext('2d');
       octx.fillStyle = '#000010';
       octx.fillRect(0, 0, out.width, out.height);
-      octx.drawImage(canvas, 0, 0);
+      octx.drawImage(view, 0, 0);
+      octx.scale(dpr, dpr);
       octx.font = '700 11px "JetBrains Mono", monospace';
       octx.fillStyle = 'rgba(0,220,180,0.45)';
-      octx.fillText('ASTRO THESAURUS  //  REBOUND', 14, out.height - 12);
+      octx.fillText('ASTRO THESAURUS  //  REBOUND', 14, out.height / dpr - 12);
       var ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
       var name = (simState.scenarioName || 'astro').toLowerCase().replace(/[^a-z0-9]+/g, '-');
       var link = document.createElement('a');
@@ -2060,24 +2506,10 @@
     });
 
     // == NASA HORIZONS ==
+    // The start action loads the positions itself and reports where they came from
     document.getElementById('btn-nasa').addEventListener('click', function () {
-      var btn = this;
-      btn.disabled = true; btn.textContent = '⏳ Fetching…';
+      startSim('Solar System — Live NASA Data', 2);
       setStatus('spin', 'Loading live NASA JPL Horizons data…');
-      fetch(API + '/api/horizons')
-        .then(function (r) { return r.json(); })
-        .then(function (data) {
-          btn.disabled = false; btn.textContent = '🛰 NASA Live';
-          if (!data.ok) { setStatus('err', 'NASA error: ' + (data.error || '')); return; }
-          connectWS(function () {
-            wsSend({ action: 'start', prompt: data.scenario.name, fps: 30, steps_per_frame: 2 });
-          });
-          addMsg('sys', '🛰 Live NASA Horizons loaded — real planetary positions for today', null);
-        })
-        .catch(function () {
-          btn.disabled = false; btn.textContent = '🛰 NASA Live';
-          setStatus('err', 'Could not reach server');
-        });
     });
 
     // == VIDEO EXPORT (MediaRecorder API - no libraries needed) ==
@@ -2113,7 +2545,7 @@
         recordedChunks = [];
 
         // Capture the sim canvas stream at 30fps
-        var stream = canvas.captureStream(30);
+        var stream = activeCanvas().captureStream(30);
 
         // Pick best supported format
         var mimeType = '';
@@ -2193,6 +2625,11 @@
       return 'rgb(' + r + ',' + g + ',' + b + ')';
     }
 
+    function clearTrails() {
+      clearTrailLayer();
+      trailStore = {}; threeTrailPts = {}; energyHistory = [];
+    }
+
     function updateTrailStore(bodies) {
       var maxSpeed = 0;
       bodies.forEach(function (b) {
@@ -2203,13 +2640,15 @@
         var key = b.name || b.color;
         if (!trailStore[key]) trailStore[key] = [];
         var spd = Math.sqrt((b.vx || 0) * (b.vx || 0) + (b.vy || 0) * (b.vy || 0));
-        trailStore[key].push({ x: b.x, y: b.y, speed: spd, maxSpeed: maxSpeed, color: b.color });
+        trailStore[key].push({ x: b.x, y: b.y, z: b.z || 0, speed: spd, maxSpeed: maxSpeed, color: b.color });
         if (trailStore[key].length > TRAIL_LEN) trailStore[key].shift();
+      });
+      Object.keys(trailStore).forEach(function (key) {       // merged bodies
+        if (!bodies.some(function (b) { return (b.name || b.color) === key; })) delete trailStore[key];
       });
     }
 
-    function drawSpeedTrails(W, H) {
-      var cx = W / 2, cy = H / 2, scale = simState.scale;
+    function drawSpeedTrails() {
       Object.keys(trailStore).forEach(function (key) {
         var pts = trailStore[key];
         if (pts.length < 2) return;
@@ -2220,8 +2659,8 @@
             ? speedToColor(pts[i].speed, maxSpd)
             : (pts[i].color || '#ffffff');
           ctx.beginPath();
-          ctx.moveTo(auToPixel(pts[i - 1].x, pts[i - 1].y, cx, cy, scale, simState.currentSpan || 1).px, auToPixel(pts[i - 1].x, pts[i - 1].y, cx, cy, scale, simState.currentSpan || 1).py);
-          var _tpt = auToPixel(pts[i].x, pts[i].y, cx, cy, scale, simState.currentSpan || 1); ctx.lineTo(_tpt.px, _tpt.py);
+          var from = toPixel(pts[i - 1]), to = toPixel(pts[i]);
+          ctx.moveTo(from.px, from.py); ctx.lineTo(to.px, to.py);
           ctx.strokeStyle = col.startsWith('rgb(')
             ? col.replace('rgb(', 'rgba(').replace(')', ',' + alpha + ')')
             : col;
@@ -2249,7 +2688,11 @@
     function updateEnergyGraph(drift) {
       energyHistory.push(drift);
       if (energyHistory.length > MAX_ENERGY_PTS) energyHistory.shift();
-      if (!showEnergyGraph || !egCtx) return;
+      if (showEnergyGraph) drawEnergyGraph();
+    }
+
+    function drawEnergyGraph() {
+      if (!egCtx) return;
       var W = egCanvas.width, H = egCanvas.height;
       egCtx.fillStyle = 'rgba(2,6,24,0.0)';
       egCtx.clearRect(0, 0, W, H);
@@ -2280,6 +2723,7 @@
     function toggleEnergyGraph() {
       showEnergyGraph = !showEnergyGraph;
       document.getElementById('energy-graph-wrap').className = showEnergyGraph ? 'visible' : '';
+      if (showEnergyGraph) drawEnergyGraph();
     }
 
     // ================================================================
@@ -2290,8 +2734,9 @@
 
     function initTooltip() {
       tooltip = document.getElementById('body-tooltip');
-      canvas.addEventListener('mousemove', onCanvasMouseMove);
-      canvas.addEventListener('mouseleave', function () {
+      canvas.addEventListener('pointermove', onCanvasMouseMove);
+      canvas.addEventListener('pointerdown', onCanvasMouseMove);
+      canvas.addEventListener('pointerleave', function () {
         if (tooltip) tooltip.style.display = 'none';
         hoveredBody = null;
       });
@@ -2302,10 +2747,9 @@
       var rect = canvas.getBoundingClientRect();
       var mx = e.clientX - rect.left;
       var my = e.clientY - rect.top;
-      var cx = canvas.width / 2 + (simState.camOffX || 0), cy = canvas.height / 2 + (simState.camOffY || 0), scale = simState.scale;
       var best = null, bestDist = 999;
       simState.currentBodies.forEach(function (b) {
-        var _tp = auToPixel(b.x, b.y, cx, cy, scale, simState.currentSpan || 1); var px = _tp.px, py = _tp.py;
+        var _tp = toPixel(b); var px = _tp.px, py = _tp.py;
         var d = Math.sqrt((mx - px) * (mx - px) + (my - py) * (my - py));
         if (d < Math.max((b.radius || 5) + 12, 20) && d < bestDist) {
           bestDist = d; best = b;
@@ -2313,17 +2757,24 @@
       });
       if (best) {
         hoveredBody = best;
-        var spd = Math.sqrt((best.vx || 0) * (best.vx || 0) + (best.vy || 0) * (best.vy || 0));
-        var r = Math.sqrt(best.x * best.x + best.y * best.y);
-        tooltip.innerHTML =
-          '<div class="tt-name">' + best.name + '</div>' +
-          '<div class="tt-row"><span class="tt-key">mass</span><span class="tt-val">' + (best.mass || 0).toExponential(2) + ' M☉</span></div>' +
-          '<div class="tt-row"><span class="tt-key">pos r</span><span class="tt-val">' + r.toFixed(3) + ' AU</span></div>' +
-          '<div class="tt-row"><span class="tt-key">speed</span><span class="tt-val">' + spd.toFixed(4) + ' AU/yr</span></div>' +
-          '<div class="tt-row"><span class="tt-key">x</span><span class="tt-val">' + best.x.toFixed(4) + '</span></div>' +
-          '<div class="tt-row"><span class="tt-key">y</span><span class="tt-val">' + best.y.toFixed(4) + '</span></div>';
+        var spd = Math.hypot(best.vx || 0, best.vy || 0, best.vz || 0);
+        var r = Math.hypot(best.x - cam.x, best.y - cam.y, (best.z || 0) - cam.z);
+        var solar = simState.units === 'solar';
+        tooltip.textContent = '';
+        var name = document.createElement('div'); name.className = 'tt-name'; name.textContent = best.name;
+        tooltip.appendChild(name);
+        [['mass', (best.mass || 0).toExponential(2) + (solar ? ' M☉' : '')],
+        ['from centre', r.toPrecision(4) + (solar ? ' AU' : '')],
+        ['speed', solar ? (spd * 4.74047).toPrecision(4) + ' km/s' : spd.toPrecision(4)],
+        ['x', best.x.toFixed(4)], ['y', best.y.toFixed(4)], ['z', (best.z || 0).toFixed(4)]].forEach(function (kv) {
+          var row = document.createElement('div'); row.className = 'tt-row';
+          kv.forEach(function (text, i) {
+            var span = document.createElement('span'); span.className = i ? 'tt-val' : 'tt-key'; span.textContent = text; row.appendChild(span);
+          });
+          tooltip.appendChild(row);
+        });
         // Position tooltip: keep inside canvas
-        var tw = 180, th = 110;
+        var tw = 190, th = 150;
         var tx = mx + 16, ty = my - th / 2;
         var cw = rect.width, ch = rect.height;
         if (tx + tw > cw) tx = mx - tw - 10;
@@ -2344,6 +2795,8 @@
     document.addEventListener('keydown', function (e) {
       // Ignore when typing in input/textarea
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;                 // browser shortcuts such as Ctrl+R
+      if (e.key === ' ' && /^(BUTTON|SUMMARY)$/.test(e.target.tagName)) return;  // space presses the focused button
       switch (e.key) {
         case ' ':
           e.preventDefault();
@@ -2369,7 +2822,7 @@
           break;
         case 'c': case 'C':
           trailColorMode = !trailColorMode;
-          trailStore = {};
+          if (!mode3D) redraw();
           break;
         case 'Escape':
           var menu = document.getElementById('preset-menu');
@@ -2421,51 +2874,50 @@
       initTooltip();
       initEnergyGraph();
 
-      // Patch renderFrame to also call trail store + energy graph
-      var _origRenderFrame = renderFrame;
-      renderFrame = function (data) {
-        _origRenderFrame(data);
-        if (simState.showTrails && data.bodies) updateTrailStore(data.bodies);
-        if (trailColorMode && data.bodies) drawSpeedTrails(canvas.width, canvas.height);
-        updateEnergyGraph(data.energy_drift || 0);
-      };
-
       // Wire 3D toggle button
       document.getElementById('btn-3d').addEventListener('click', function () {
         mode3D ? disable3D() : enable3D();
       });
     });
 
-    // Add C key hint to kb-hint
-    document.addEventListener('DOMContentLoaded', function () {
-      var hint = document.getElementById('kb-hint');
-      if (hint) hint.innerHTML += '<br>C speed-color trails';
-    });
     // ============================================================
     // 3D SIMULATION MODE  (Three.js r128)
-    // Toggle with the 3D button. REBOUND physics stays 2D;
-    // sinusoidal Z adds visual depth. Mouse-drag orbits camera.
+    // Toggle with the 3D button. Shows the real x, y, z computed by
+    // REBOUND, so a coplanar system looks flat. Drag orbits the camera.
     // ============================================================
     var mode3D = false;
     var threeRenderer = null, threeScene = null, threeCamera = null;
     var threeAnimId = null;
     var threeMeshes = {}, threeTrails = {}, threeTrailPts = {};
     var threeSpherical = { theta: 0.4, phi: 1.1, radius: 220 };
+    var THREE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+    var THREE_SRI = 'sha512-dLxUelApnYxpLt6K2iomGngnHO83iUvZytA3YjDUCjT0HDOHKXnVYdf3hU4JjM8uEhxf9nD1/ey98U3t2vZ0qQ==';
 
-    function hexToThreeColor(hex) {
-      return parseInt((hex || '#ffffff').replace('#', ''), 16);
+    // Loaded on first use, so the rest of the page works offline
+    function loadThree(done) {
+      if (window.THREE) { done(); return; }
+      var btn = document.getElementById('btn-3d'), tag = document.createElement('script');
+      btn.disabled = true;
+      tag.src = THREE_URL; tag.integrity = THREE_SRI; tag.crossOrigin = 'anonymous';
+      tag.onload = function () { btn.disabled = false; done(); };
+      tag.onerror = function () {
+        btn.disabled = false; tag.remove();
+        addMsg('err', '3D needs the Three.js library, which could not be downloaded. Check the internet connection', null);
+      };
+      document.head.appendChild(tag);
     }
 
     function init3D() {
-      if (!window.THREE) {
-        addMsg('err', 'Three.js CDN not loaded — check internet connection', null);
+      var container = document.getElementById('sim-canvas-3d');
+      var W = container.offsetWidth || viewW;
+      var H = container.offsetHeight || viewH;
+
+      try {
+        threeRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+      } catch (e) {
+        addMsg('err', '3D view needs WebGL, which this browser does not provide', null);
         return false;
       }
-      var container = document.getElementById('sim-canvas-3d');
-      var W = container.offsetWidth || canvas.width;
-      var H = container.offsetHeight || canvas.height;
-
-      threeRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
       threeRenderer.setSize(W, H);
       threeRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       threeRenderer.setClearColor(0x000510, 1);
@@ -2474,13 +2926,7 @@
 
       threeScene = new THREE.Scene();
       threeCamera = new THREE.PerspectiveCamera(55, W / H, 0.01, 10000);
-      var sp = threeSpherical;
-      threeCamera.position.set(
-        sp.radius * Math.sin(sp.phi) * Math.sin(sp.theta),
-        sp.radius * Math.cos(sp.phi),
-        sp.radius * Math.sin(sp.phi) * Math.cos(sp.theta)
-      );
-      threeCamera.lookAt(0, 0, 0);
+      place3DCamera();
 
       // Starfield
       var sgeo = new THREE.BufferGeometry();
@@ -2493,74 +2939,78 @@
         new THREE.PointsMaterial({ color: 0xffffff, size: 0.7, transparent: true, opacity: 0.5 })));
 
       // Lights
-      threeScene.add(new THREE.AmbientLight(0x334466, 1.5));
-      var sunLight = new THREE.PointLight(0xffffff, 2.5, 3000);
+      threeScene.add(new THREE.AmbientLight(0x445577, 0.9));
+      var sunLight = new THREE.PointLight(0xffffff, 0.5);
       sunLight.name = '__sun_light';
       threeScene.add(sunLight);
 
-      // Manual orbit camera controls
-      var dragging = false, lastMX = 0, lastMY = 0;
-      container.addEventListener('mousedown', function (e) {
-        dragging = true; lastMX = e.clientX; lastMY = e.clientY;
+      return true;
+    }
+
+    function place3DCamera() {
+      var sp = threeSpherical;
+      threeCamera.position.set(
+        sp.radius * Math.sin(sp.phi) * Math.sin(sp.theta),
+        sp.radius * Math.cos(sp.phi),
+        sp.radius * Math.sin(sp.phi) * Math.cos(sp.theta)
+      );
+      threeCamera.lookAt(0, 0, 0);
+    }
+
+    // Camera controls, attached once
+    (function () {
+      var container = document.getElementById('sim-canvas-3d'), pointer = null, lastX = 0, lastY = 0;
+      container.addEventListener('pointerdown', function (e) {
+        pointer = e.pointerId; lastX = e.clientX; lastY = e.clientY; container.setPointerCapture(pointer);
       });
-      window.addEventListener('mouseup', function () { dragging = false; });
-      window.addEventListener('mousemove', function (e) {
-        if (!dragging || !mode3D) return;
-        threeSpherical.theta -= (e.clientX - lastMX) * 0.005;
-        threeSpherical.phi = Math.max(0.1, Math.min(Math.PI - 0.1,
-          threeSpherical.phi + (e.clientY - lastMY) * 0.005));
-        lastMX = e.clientX; lastMY = e.clientY;
-        var sp2 = threeSpherical;
-        threeCamera.position.set(
-          sp2.radius * Math.sin(sp2.phi) * Math.sin(sp2.theta),
-          sp2.radius * Math.cos(sp2.phi),
-          sp2.radius * Math.sin(sp2.phi) * Math.cos(sp2.theta)
-        );
-        threeCamera.lookAt(0, 0, 0);
+      container.addEventListener('pointermove', function (e) {
+        if (e.pointerId !== pointer || !mode3D) return;
+        threeSpherical.theta -= (e.clientX - lastX) * 0.005;
+        threeSpherical.phi = Math.max(0.1, Math.min(Math.PI - 0.1, threeSpherical.phi - (e.clientY - lastY) * 0.005));
+        lastX = e.clientX; lastY = e.clientY;
+        place3DCamera();
+      });
+      ['pointerup', 'pointercancel'].forEach(function (type) {
+        container.addEventListener(type, function () { pointer = null; });
       });
       container.addEventListener('wheel', function (e) {
+        if (!mode3D) return;
         threeSpherical.radius = Math.max(20, Math.min(800, threeSpherical.radius + e.deltaY * 0.25));
-        var sp2 = threeSpherical;
-        threeCamera.position.set(
-          sp2.radius * Math.sin(sp2.phi) * Math.sin(sp2.theta),
-          sp2.radius * Math.cos(sp2.phi),
-          sp2.radius * Math.sin(sp2.phi) * Math.cos(sp2.theta)
-        );
-        threeCamera.lookAt(0, 0, 0);
+        place3DCamera();
         e.preventDefault();
       }, { passive: false });
-
       window.addEventListener('resize', function () {
-        if (!mode3D || !threeRenderer) return;
-        var W2 = container.offsetWidth, H2 = container.offsetHeight;
-        threeCamera.aspect = W2 / H2;
+        if (!mode3D || !container.offsetWidth) return;
+        threeCamera.aspect = container.offsetWidth / container.offsetHeight;
         threeCamera.updateProjectionMatrix();
-        threeRenderer.setSize(W2, H2);
+        threeRenderer.setSize(container.offsetWidth, container.offsetHeight);
       });
-      return true;
+    })();
+
+    // World position -> scene coordinates: same scale as the 2D view, ecliptic
+    // north up. The outermost body is 100 units from the centre.
+    function toScene(p) {
+      var dx = p.x - cam.x, dy = p.y - cam.y, dz = (p.z || 0) - cam.z, r = Math.hypot(dx, dy, dz);
+      var k = r > 0 ? radialFraction(r) / r * 100 : 0;
+      return [dx * k, dz * k, -dy * k];
     }
 
     function sync3DBodies(bodies) {
       if (!threeScene || !bodies) return;
-      var SCALE = (simState.scale || 180) * 0.45;
-      var t = performance.now() * 0.001;
       var seen = {};
 
       bodies.forEach(function (b, idx) {
         var key = b.name || ('body_' + idx);
         seen[key] = true;
-        var x3 = b.x * SCALE;
-        var y3 = b.y * SCALE;
-        var z3 = (b.type === 'star' || b.type === 'blackhole') ? 0
-          : Math.sin(t * 0.25 + idx * 1.3) * (12 + idx * 2.5);
+        var at = toScene(b);
 
         if (!threeMeshes[key]) {
           var r = Math.max(0.8, (b.radius || 6) * 0.55);
-          var col = hexToThreeColor(b.color);
+          var col = new THREE.Color('rgb(' + hexRgb(b.color || '#ffffff') + ')');
           var mat;
           if (b.type === 'star') {
             mat = new THREE.MeshBasicMaterial({ color: col });
-            var sl = new THREE.PointLight(col, 1.8, SCALE * 18);
+            var sl = new THREE.PointLight(0xffffff, 0.8);
             sl.name = key + '_light';
             threeScene.add(sl);
           } else if (b.type === 'blackhole') {
@@ -2583,35 +3033,33 @@
             new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.4 }));
           threeScene.add(trail);
           threeTrails[key] = trail;
-          threeTrailPts[key] = { pts: [], max: tmax };
         }
 
-        threeMeshes[key].position.set(x3, z3, y3);
+        threeMeshes[key].position.set(at[0], at[1], at[2]);
         var sl2 = threeScene.getObjectByName(key + '_light');
-        if (sl2) sl2.position.set(x3, z3, y3);
+        if (sl2) sl2.position.set(at[0], at[1], at[2]);
         if (b.type === 'star' && idx === 0) {
           var sunL = threeScene.getObjectByName('__sun_light');
-          if (sunL) sunL.position.set(x3, z3, y3);
+          if (sunL) sunL.position.set(at[0], at[1], at[2]);
         }
 
-        if (simState.showTrails) {
-          var tp = threeTrailPts[key];
-          tp.pts.push(x3, z3, y3);
-          if (tp.pts.length > tp.max * 3) tp.pts.splice(0, 3);
-          var arr = threeTrails[key].geometry.attributes.position.array;
-          var n = Math.floor(tp.pts.length / 3);
-          for (var pi = 0; pi < n; pi++) {
-            arr[pi * 3] = tp.pts[pi * 3]; arr[pi * 3 + 1] = tp.pts[pi * 3 + 1]; arr[pi * 3 + 2] = tp.pts[pi * 3 + 2];
-          }
-          threeTrails[key].geometry.setDrawRange(0, n);
-          threeTrails[key].geometry.attributes.position.needsUpdate = true;
-        }
+        // Trails keep world positions and are placed anew when the view changes
+        var pts = threeTrailPts[key] = threeTrailPts[key] || [];
+        var last = pts[pts.length - 1];
+        if (!last || last.x !== b.x || last.y !== b.y) pts.push({ x: b.x, y: b.y, z: b.z || 0 });
+        var line = threeTrails[key], buffer = line.geometry.attributes.position;
+        if (pts.length > buffer.count) pts.shift();
+        line.visible = simState.showTrails;
+        pts.forEach(function (p, i) { var q = toScene(p); buffer.setXYZ(i, q[0], q[1], q[2]); });
+        line.geometry.setDrawRange(0, pts.length);
+        buffer.needsUpdate = true;
       });
 
       Object.keys(threeMeshes).forEach(function (key) {
         if (!seen[key]) {
-          threeScene.remove(threeMeshes[key]);
-          threeScene.remove(threeTrails[key]);
+          [threeMeshes[key], threeTrails[key]].forEach(function (o) {
+            threeScene.remove(o); o.geometry.dispose(); o.material.dispose();
+          });
           var sl3 = threeScene.getObjectByName(key + '_light');
           if (sl3) threeScene.remove(sl3);
           delete threeMeshes[key]; delete threeTrails[key]; delete threeTrailPts[key];
@@ -2626,19 +3074,18 @@
     }
 
     function enable3D() {
-      if (!init3D()) return;
-      mode3D = true;
-      canvas.style.display = 'none';
-      document.getElementById('sim-canvas-3d').style.display = 'block';
-      document.getElementById('btn-3d').classList.add('active');
-      document.getElementById('btn-3d').innerHTML = '&#9670; 2D';
-      var _origRF = renderFrame;
-      renderFrame = function (data) {
-        _origRF(data);
-        if (data.bodies) sync3DBodies(data.bodies);
-      };
-      animateLoop3D();
-      addMsg('sys', '3D mode active — drag to orbit camera, scroll to zoom', null);
+      loadThree(function () {
+        if (mode3D || !init3D()) return;
+        mode3D = true;
+        canvas.style.display = 'none';
+        document.getElementById('sim-canvas-3d').style.display = 'block';
+        threeRenderer.setSize(viewW, viewH);
+        document.getElementById('btn-3d').classList.add('active');
+        document.getElementById('btn-3d').innerHTML = '&#9670; 2D';
+        if (simState.lastFrame) sync3DBodies(simState.lastFrame.bodies);
+        animateLoop3D();
+        addMsg('sys', '3D mode active — drag to orbit camera, scroll to zoom', null);
+      });
     }
 
     function disable3D() {
@@ -2649,12 +3096,14 @@
       document.getElementById('btn-3d').innerHTML = '&#9670; 3D';
       if (threeAnimId) { cancelAnimationFrame(threeAnimId); threeAnimId = null; }
       if (threeRenderer) {
+        threeScene.traverse(function (o) { if (o.geometry) { o.geometry.dispose(); o.material.dispose(); } });
         threeRenderer.dispose();
         var c3 = document.getElementById('sim-canvas-3d');
         if (c3.firstChild) c3.removeChild(c3.firstChild);
         threeRenderer = null; threeScene = null; threeCamera = null;
       }
       threeMeshes = {}; threeTrails = {}; threeTrailPts = {};
+      redraw();
     }
 
   </script>

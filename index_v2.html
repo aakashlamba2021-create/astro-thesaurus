@@ -1129,7 +1129,7 @@
         <div class="cv-corner bl"></div>
         <div class="cv-corner br"></div>
         <div id="cv-tl">
-          <div class="cv-txt">Astro Thesaurus // N-Body</div>
+          <div class="cv-txt">Astro Thesaurus // N-Body // Illustrative, not to scale</div>
           <div class="cv-txt" id="cv-sc">Awaiting Input</div>
         </div>
         <div id="cv-tr">
@@ -1157,7 +1157,7 @@
       <div id="chat-msgs">
         <div class="welcome">
           <div class="wc-title">&#9889; Orbital Intelligence Active</div>
-          <div class="wc-body">Llama 3.1 + ChromaDB RAG &middot; 1226 Docs<br>Domain: Orbital Mechanics Only</div>
+          <div class="wc-body">Local language model + ChromaDB RAG<br>Domain: Orbital Mechanics Only</div>
           <div class="examples">
             <div class="ex" onclick="fill('Simulate Mars orbit for 2 years')">&#8594; Simulate Mars orbit for 2 years
             </div>
@@ -1185,7 +1185,8 @@
   </div>
   <script>
     'use strict';
-    var API = 'http://localhost:8000';
+    // websocket_server.py (8000) or api_server.py (8001), whichever answers
+    var APIS = ['http://localhost:8000', 'http://localhost:8001'], API = APIS[0];
 
     // ── SCENARIO DEFINITIONS ────────────────────────────────────
     var SCENARIOS = [
@@ -1332,7 +1333,7 @@
       document.getElementById('cv-info').textContent = simState.objects.length + ' BODIES  G=' + G;
       document.getElementById('cv-desc').textContent = desc;
       document.getElementById('watermark').textContent = key.toUpperCase();
-      document.getElementById('play-btn').textContent = '&#9646;&#9646; Pause';
+      document.getElementById('play-btn').innerHTML = '&#9646;&#9646; Pause';
       document.getElementById('play-btn').className = 'btn on';
 
       document.querySelectorAll('.sc-item').forEach(function (el) {
@@ -1473,14 +1474,18 @@
 
     function checkAPI() {
       fetch(API + '/api/health')
+        .catch(function () {
+          API = APIS[API === APIS[0] ? 1 : 0];
+          return fetch(API + '/api/health');
+        })
         .then(function (r) { return r.json(); })
         .then(function (d) {
           document.getElementById('api-dot').className = 'api-dot on';
-          document.getElementById('api-lbl').textContent = 'Llama 3.1  RAG ' + d.rag_docs + ' docs  Online';
+          document.getElementById('api-lbl').textContent = d.model + '  RAG ' + d.rag_docs + ' docs  Online';
         })
         .catch(function () {
           document.getElementById('api-dot').className = 'api-dot off';
-          document.getElementById('api-lbl').textContent = 'API Offline — run api_server.py';
+          document.getElementById('api-lbl').textContent = 'API Offline — run websocket_server.py';
         });
     }
 
@@ -1494,14 +1499,17 @@
         div.className = 'msg msg-err'; div.textContent = content;
       } else {
         div.className = 'msg msg-a';
-        div.innerHTML = '<div class="msg-a-tag">AI  Llama 3.1</div>';
+        div.innerHTML = '<div class="msg-a-tag">AI Assistant</div>';
         var p = document.createElement('p'); p.textContent = content.text || ''; div.appendChild(p);
         if (content.data) {
           var tbl = document.createElement('table'); tbl.className = 'dtable';
           Object.entries(content.data).forEach(function (kv) {
             if (typeof kv[1] === 'object') return;
             var tr = document.createElement('tr');
-            tr.innerHTML = '<td>' + String(kv[0]).replace(/_/g, ' ') + '</td><td>' + kv[1] + '</td>';
+            kv.forEach(function (v, i) {
+              var td = document.createElement('td');
+              td.textContent = i ? v : String(v).replace(/_/g, ' '); tr.appendChild(td);
+            });
             tbl.appendChild(tr);
           });
           div.appendChild(tbl);
@@ -1551,6 +1559,7 @@
         .then(function (data) {
           removeTyping();
           addMsg('a', { text: data.text, data: data.data, plot: data.plot });
+          (data.notes || []).forEach(function (n) { addMsg('sys', n); });
           if (data.intent && data.intent.body) {
             var body = (data.intent.body || '').toLowerCase();
             var bm = {
@@ -1565,7 +1574,7 @@
         })
         .catch(function () {
           removeTyping();
-          addMsg('err', 'Connection failed — is api_server.py running on port 8000?');
+          addMsg('err', 'Connection failed — is websocket_server.py or api_server.py running?');
           document.getElementById('send').disabled = false;
         });
     }

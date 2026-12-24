@@ -109,6 +109,7 @@ class SimulationSession:
         self.loading = 0            # number of the newest start request
         self.next_frame = 0.0
         self.tasks = set()
+        self.checking = False       # an accuracy check is running
 
     async def send(self, kind, **fields):
         text = json.dumps({"type": kind, **fields})
@@ -126,6 +127,9 @@ class SimulationSession:
                     await self._send_next_frame()
                 elif item[0] == "closed":
                     break
+                elif item[0] == "accuracy":
+                    self.checking = False
+                    await self.send("accuracy", data=item[1])
                 elif item[0] == "loaded":
                     if item[1] == self.loading:       # otherwise replaced or stopped meanwhile
                         await self._loaded(item[2])
@@ -219,11 +223,11 @@ class SimulationSession:
                 await self.send("elements", data=self.engine.get_orbital_elements())
 
         elif action == "get_accuracy":
-            if self.engine:
-                from orbital_accuracy import compute_accuracy
-                # The simulation waits meanwhile, so the engine is not shared between threads
-                report = await asyncio.to_thread(compute_accuracy, self.engine)
-                await self.send("accuracy", data=report)
+            if self.engine and not self.checking:
+                # May query Horizons for several seconds, so it gets its own
+                # copy and the simulation keeps running
+                self.checking = True
+                self._background(self._check_accuracy(self.engine.snapshot()))
 
         else:
             raise ValueError(f"Unknown action {str(action)[:40]!r}")
@@ -243,9 +247,21 @@ class SimulationSession:
         async def prepare(number):
             result = await asyncio.to_thread(simulation_service.prepare, prompt, msg.get("custom_bodies"))
             self.inbox.put_nowait(("loaded", number, result))
-        task = asyncio.create_task(prepare(self.loading))
+        self._background(prepare(self.loading))
+
+    def _background(self, coroutine):
+        task = asyncio.create_task(coroutine)
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
+
+    async def _check_accuracy(self, engine):
+        from orbital_accuracy import compute_accuracy
+        try:
+            report = await asyncio.to_thread(compute_accuracy, engine)
+        except Exception as exc:
+            log.exception("Accuracy check failed")
+            report = {"error": f"Accuracy check failed: {exc}", "metrics": {}}
+        self.inbox.put_nowait(("accuracy", report))
 
     async def _loaded(self, result):
         if not result["ok"]:
