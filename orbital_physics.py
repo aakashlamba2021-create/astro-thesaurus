@@ -272,9 +272,12 @@ def relative_orbit(host, body, G=G_SOLAR):
 
 def classify_eccentricity(e):
     """Name the conic section for an eccentricity."""
-    if e < 0.05:
+    # e is recomputed from positions and velocities, so an orbit requested with
+    # exactly 0.05 can come back as 0.04999999999999993, depending on the platform.
+    rounding = 1e-9
+    if e < 0.05 - rounding:
         return "circular"
-    if e < 0.6:
+    if e < 0.6 - rounding:
         return "elliptical"
     if e < 1 - 1e-6:                 # long-period comets reach 0.9999 and are bound
         return "highly_eccentric"
