@@ -198,13 +198,18 @@ def query_rag_multi(user_question):
     return _join(retrieve(user_question)["documents"])
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":          # exit code 1 if the database cannot be used
     print(status())
+    if not status()["ready"]:
+        raise SystemExit(1)
     for question in ("What is Mars orbital period and eccentricity?", "How does Hohmann transfer work?",
                      "What is the weather like today?"):
         print(f"\nQ: {question}")
         if not is_orbital_query(question):
             print("   outside the domain")
             continue
-        for doc in retrieve(question)["documents"]:
+        found = retrieve(question)
+        if not found["database"]:
+            raise SystemExit(found["message"])
+        for doc in found["documents"]:
             print(f"   {doc['title']}  [{doc['source']}]  distance={doc.get('distance', 'exact')}")

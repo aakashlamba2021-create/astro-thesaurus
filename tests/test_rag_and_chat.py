@@ -204,3 +204,15 @@ def test_extract_json(text, ok):
     else:
         with pytest.raises(ValueError):
             ollama_client.extract_json(text)
+
+
+def test_the_query_script_fails_without_a_database(tmp_path):
+    # The build pipeline relies on the exit code
+    import os
+    import pathlib
+    import subprocess
+    import sys
+    script = pathlib.Path(query_rag.__file__)
+    done = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, encoding="utf-8",
+                          env={**os.environ, "ASTRO_CHROMA_PATH": str(tmp_path / "none"), "PYTHONUTF8": "1"})
+    assert done.returncode == 1 and "has not been built" in done.stdout

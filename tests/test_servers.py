@@ -434,7 +434,25 @@ def test_approximate_positions_match_horizons(monkeypatch):
 # ── STATIC SERVER, SETUP ──────────────────────────────────────
 
 @pytest.fixture(scope="module")
+def site(tmp_path_factory):
+    """The served files in a folder of their own, next to files that must stay private."""
+    parent = tmp_path_factory.mktemp("outside")
+    folder = parent / "site"
+    folder.mkdir()
+    for name in ("server_v2.js", "index_rebound.html", "index_v2.html", "config.py"):
+        shutil.copy(ROOT / name, folder)
+    (parent / "secret.txt").write_text("private")
+    (parent / "secret").mkdir()
+    (parent / "secret" / "notes.html").write_text("private")
+    yield from _run_static_server(folder)
+
+
+@pytest.fixture(scope="module")
 def static_server():
+    yield from _run_static_server(ROOT)
+
+
+def _run_static_server(folder):
     node = shutil.which("node")
     if not node:
         pytest.skip("Node.js is not installed")
@@ -442,7 +460,7 @@ def static_server():
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     import os
-    proc = subprocess.Popen([node, str(ROOT / "server_v2.js")], stdout=subprocess.DEVNULL,
+    proc = subprocess.Popen([node, str(folder / "server_v2.js")], stdout=subprocess.DEVNULL,
                             env={**os.environ, "PORT": str(port), "ASTRO_HOST": "127.0.0.1"})
     for _ in range(100):
         try:
@@ -475,6 +493,15 @@ def test_static_server_serves_the_pages(static_server):
                                   "/__proto__"])
 def test_static_server_exposes_nothing_else(static_server, path):
     assert raw_get(static_server, path) == 404
+
+
+@pytest.mark.parametrize("path", ["/../secret.txt", "/../secret/notes.html", "/./../secret.txt",
+                                  "/index_v2.html/../../secret.txt", "/%2e%2e/secret.txt", "/..%2fsecret.txt",
+                                  "/..%5csecret.txt", "/..\\secret.txt", "/config.py"])
+def test_static_server_cannot_be_left(site, path):
+    # These files exist, so a server that resolves ".." really delivers them
+    assert raw_get(site, path) == 404
+    assert raw_get(site, "/") == 200
 
 
 def test_all_modules_import_without_a_database():

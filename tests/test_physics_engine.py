@@ -75,6 +75,14 @@ def test_orbital_speed_has_the_right_units():
     assert elements["max_speed_au_day"] == pytest.approx(0.0175, abs=3e-4)
 
 
+def test_orbital_speed_in_au_per_day():
+    # Checked by itself: the test above stops at the km/s values if those are missing
+    for body, expected in (("earth", 0.01720), ("mars", 0.01393), ("jupiter", 0.00755)):
+        elements = compute_orbit(body, duration_days=SOLAR_SYSTEM[body]["period"])["elements"]
+        assert elements["min_speed_au_day"] < expected < elements["max_speed_au_day"]
+        assert elements["max_speed_au_day"] == pytest.approx(expected, rel=0.12)
+
+
 def test_hohmann_reports_km_per_s_too():
     h = compute_hohmann("Earth", "MARS")
     assert h["total_delta_v_km_s"] == pytest.approx(5.6, abs=0.1)
