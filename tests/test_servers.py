@@ -418,6 +418,36 @@ def test_horizons_outage_falls_back_and_says_so(client):
     assert any("could not be reached" in n for n in data["notices"])
 
 
+@pytest.mark.parametrize("prompt", ["solar system", "inner planets", "mars orbit"])
+def test_the_caption_does_not_claim_horizons_data_after_an_outage(client, prompt):
+    with client.websocket_connect("/ws/sim") as ws:
+        data = start(ws, prompt)["data"]
+    assert data["data_source"]["kind"] == "approximate"
+    assert "Horizons" not in data["description"]
+    assert "approximate" in data["description"].lower()
+
+
+def test_the_caption_still_names_horizons_when_its_data_is_used(monkeypatch):
+    import simulation_service
+    from rebound_engine import ReboundEngine
+    from ai_scenario_generator import KNOWN_SCENARIOS
+
+    def loaded(names, integrator="ias15"):
+        engine = ReboundEngine()
+        engine.load_scenario({"units": "solar", "bodies": [
+            {"name": "Sun", "mass": 1.0},
+            {"name": "Earth", "mass": 3e-6, "x": 1.0, "vy": 6.283}]})
+        engine._epoch_jd = 2461400.5
+        return engine
+
+    before = KNOWN_SCENARIOS["solar system"]["description"]
+    assert simulation_service.prepare("solar system")["scenario"]["description"] != before   # outage
+    monkeypatch.setattr(simulation_service, "load_horizons", loaded)
+    result = simulation_service.prepare("solar system")
+    assert result["data_source"]["kind"] == "horizons"
+    assert result["scenario"]["description"] == before == "Real solar system from NASA Horizons"
+
+
 @pytest.mark.network
 def test_approximate_positions_match_horizons(monkeypatch):
     monkeypatch.undo()

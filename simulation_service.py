@@ -24,6 +24,7 @@ SOURCE_LABELS = {
     "ai": "AI-generated estimate, not observational data",
     "editor": "Values entered by the user",
 }
+APPROXIMATE_CAPTION = "Approximate planet positions, not live NASA data"
 
 _epoch_lock = threading.Lock()
 _epoch = {"jd": None, "at": 0.0}
@@ -108,6 +109,8 @@ def prepare(prompt, custom_bodies=None):
         if not result["ok"]:
             return {"ok": False, "error": result.get("error", "Failed to generate scenario")}
         engine, data_source, notices = load_scenario(result["scenario"], result.get("source", "ai"))
+        if data_source["kind"] == "approximate":          # the built-in caption may name Horizons
+            result = {**result, "scenario": {**result["scenario"], "description": APPROXIMATE_CAPTION}}
         return {**result, "engine": engine, "data_source": data_source,
                 "notices": list(result.get("notices", [])) + notices, "frame": engine.get_frame()}
     except (HorizonsError, ValueError) as exc:        # ScenarioError is a ValueError
