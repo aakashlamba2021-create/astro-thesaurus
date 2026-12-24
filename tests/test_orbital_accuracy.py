@@ -110,3 +110,59 @@ def test_predictive_accuracy_reflects_two_body_approximation_error():
     # ias15 is high-precision; energy conservation itself should still be excellent
     # even though the two-body *model* diverges from the perturbed real orbit.
     assert abs(result["energy_drift"]) < 1e-8
+
+
+# ── Separate metrics, edge cases ──────────────────────────────
+
+def _load(bodies, **extra):
+    engine = ReboundEngine()
+    engine.load_scenario({"units": "solar", "integrator": "ias15", "t_per_frame": 0.01,
+                          "scale": 200, "bodies": bodies, **extra})
+    return engine
+
+
+def test_every_report_says_what_it_measures():
+    engine = _load([{"name": "Star", "mass": 1.0}, {"name": "P", "mass": 1e-6, "x": 1, "vy": 6.28}])
+    engine.sim.integrate(1.0)
+    report = compute_accuracy(engine)
+    assert report["measures"] and report["limitations"]
+    assert {"energy", "angular_momentum", "element_stability"} <= set(report["metrics"])
+    assert all(m["measures"] and m["note"] for m in report["metrics"].values())
+
+
+def test_hyperbolic_orbit_is_scored_not_dropped():
+    engine = _load([{"name": "Star", "mass": 1.0}, {"name": "Visitor", "mass": 1e-9, "x": 1, "vy": 12}])
+    engine.sim.integrate(1.0)
+    report = physics_correctness(engine)
+    assert report["bodies"][0]["orbit_type"] == "hyperbolic"
+    assert report["bodies"][0]["score"] > 99.9
+
+
+def test_energy_drift_is_not_inflated_for_a_marginally_bound_orbit():
+    # Total energy is almost zero here, so |dE/E0| alone would blow up
+    v_escape = math.sqrt(2 * 39.476926)
+    engine = _load([{"name": "Star", "mass": 1.0},
+                    {"name": "Comet", "mass": 1e-6, "x": 1, "vy": v_escape * (1 - 1e-13)}])
+    engine.sim.integrate(1.0)
+    assert engine.energy_drift() < 1e-10
+
+
+def test_massless_bodies_still_get_an_energy_check():
+    engine = _load([{"name": "Star", "mass": 1.0}, {"name": "Dust", "mass": 0, "x": 1, "vy": 6.28}])
+    engine.sim.integrate(5.0)
+    assert 0 <= engine.energy_drift() < 1e-10
+
+
+def test_reference_table_applies_only_to_the_right_host():
+    # An "Earth" that orbits another star must not be scored against our Earth
+    engine = _load([{"name": "Kepler-1", "mass": 1.0}, {"name": "Earth", "mass": 3e-6, "x": 1, "vy": 6.28}])
+    assert compute_accuracy(engine)["mode"] == "physics"
+    engine = _load([{"name": "Sun", "mass": 1.0}, {"name": "Earth", "mass": 3e-6, "x": 1, "vy": 6.28}])
+    assert compute_accuracy(engine)["mode"] == "ephemeris"
+
+
+def test_predictive_mode_does_not_score_the_starting_state():
+    from orbital_accuracy import predictive_accuracy
+    engine = _load([{"name": "Sun", "mass": 1.0}, {"name": "Earth", "mass": 3e-6, "x": 1, "vy": 6.28}])
+    engine._horizons_bodies, engine._epoch_jd = ["Sun", "Earth"], 2460000.5
+    assert predictive_accuracy(engine) is None      # t = 0: nothing was predicted yet

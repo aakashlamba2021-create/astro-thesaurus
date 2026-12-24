@@ -15,6 +15,7 @@ from orbital_physics import (
     binary_velocities,
     check_orbit_stability,
     circular_orbit_velocity,
+    classify_eccentricity,
     escape_velocity,
     orbital_period,
     velocity_from_period,
@@ -84,3 +85,11 @@ def test_orbit_stability_flags_hyperbolic_escape():
 
 def test_g_solar_matches_four_pi_squared():
     assert G_SOLAR == pytest.approx(4 * math.pi ** 2, rel=1e-12)
+
+
+@pytest.mark.parametrize("e, kind", [
+    (0.04999999999999993, "elliptical"), (0.05, "elliptical"), (0.0499, "circular"),
+    (0.5999999999999999, "highly_eccentric"), (0.6, "highly_eccentric"), (0.599, "elliptical"),
+])
+def test_rounding_does_not_change_the_name_of_an_orbit(e, kind):
+    assert classify_eccentricity(e) == kind

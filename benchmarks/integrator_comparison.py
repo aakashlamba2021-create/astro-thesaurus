@@ -93,7 +93,7 @@ def run_benchmark(integrator: str) -> dict:
 
 
 def write_csv(results: list, path: str) -> None:
-    with open(path, "w", newline="") as f:
+    with open(path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(["integrator", "t_years", "energy_drift_abs"])
         for r in results:
@@ -117,7 +117,7 @@ def write_summary(results: list, path: str) -> None:
             f"| {r['integrator']} | {r['final_drift']:.2e} | {r['max_drift']:.2e} | {r['wall_seconds']:.3f} |"
         )
     lines.append("")
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
 
 

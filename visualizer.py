@@ -77,25 +77,31 @@ def plot_orbit(orbit_data, title=None):
                zorder=10, edgecolors='white',
                linewidth=1, label=body)
 
-    # Perihelion marker
+    # Perihelion and aphelion exist on the plot only if a full orbit is drawn;
+    # the ends of a partial arc are not apsides.
+    period = orbit_data.get('elements', {}).get('period_days')
+    full_orbit = period is None or t[-1] >= 0.999 * period
+
     peri_idx = np.argmin(r)
-    ax.scatter([x[peri_idx]], [y[peri_idx]], s=80,
-               c='#ff9900', zorder=9, marker='^',
-               edgecolors='white', linewidth=0.5)
-    ax.annotate('Perihelion',
-                (x[peri_idx], y[peri_idx]),
-                xytext=(8, 8), textcoords='offset points',
-                fontsize=7, color='#ff9900', alpha=0.9)
+    if full_orbit:
+        ax.scatter([x[peri_idx]], [y[peri_idx]], s=80,
+                   c='#ff9900', zorder=9, marker='^',
+                   edgecolors='white', linewidth=0.5)
+        ax.annotate('Perihelion',
+                    (x[peri_idx], y[peri_idx]),
+                    xytext=(8, 8), textcoords='offset points',
+                    fontsize=7, color='#ff9900', alpha=0.9)
 
     # Aphelion marker
     aph_idx = np.argmax(r)
-    ax.scatter([x[aph_idx]], [y[aph_idx]], s=80,
-               c='#4f7cff', zorder=9, marker='v',
-               edgecolors='white', linewidth=0.5)
-    ax.annotate('Aphelion',
-                (x[aph_idx], y[aph_idx]),
-                xytext=(8, -12), textcoords='offset points',
-                fontsize=7, color='#4f7cff', alpha=0.9)
+    if full_orbit:
+        ax.scatter([x[aph_idx]], [y[aph_idx]], s=80,
+                   c='#4f7cff', zorder=9, marker='v',
+                   edgecolors='white', linewidth=0.5)
+        ax.annotate('Aphelion',
+                    (x[aph_idx], y[aph_idx]),
+                    xytext=(8, -12), textcoords='offset points',
+                    fontsize=7, color='#4f7cff', alpha=0.9)
 
     # Colorbar for velocity
     sm = plt.cm.ScalarMappable(
@@ -212,9 +218,10 @@ def plot_hohmann(transfer_data):
     # Transfer info box
     info = (f"Transfer: {body1} → {body2}\n"
             f"Duration: {transfer_data['transfer_days']} days\n"
-            f"Δv₁: {transfer_data['delta_v1']} AU/yr\n"
-            f"Δv₂: {transfer_data['delta_v2']} AU/yr\n"
-            f"Total Δv: {transfer_data['total_delta_v']} AU/yr")
+            f"Δv₁: {transfer_data['delta_v1_km_s']} km/s ({transfer_data['delta_v1']} AU/yr)\n"
+            f"Δv₂: {transfer_data['delta_v2_km_s']} km/s ({transfer_data['delta_v2']} AU/yr)\n"
+            f"Total Δv: {transfer_data['total_delta_v_km_s']} km/s\n"
+            f"Heliocentric leg only")
     ax.text(0.02, 0.98, info,
             transform=ax.transAxes,
             fontsize=9, verticalalignment='top',

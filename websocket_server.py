@@ -3,250 +3,372 @@ STEP 4 — WebSocket Simulation Server
 FastAPI server that:
   - Accepts any simulation request via POST /api/simulate
   - Streams live REBOUND frames via WebSocket /ws/sim
-  - Handles multiple concurrent simulations per client
-  - Integrates with existing RAG + chat API
+  - Runs one independent simulation per connection
+  - Answers chat questions (chat_service.py)
+
+Physics, language model and database calls run in worker threads, so one slow
+request does not hold up the other clients. Settings: see config.py.
 """
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, FileResponse
-from pydantic import BaseModel
 import asyncio
 import json
-import sys, os
+import logging
+import math
+import os
+import re
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 
-sys.path.append(os.path.dirname(__file__))
+import anyio
+from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
+
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+import config
+import simulation_service
+from local_access import LocalHostOnly
+
+log = logging.getLogger("astro.server")
 
 app = FastAPI(title="Astro Thesaurus — REBOUND Server")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS,
+                   allow_origin_regex=config.LOCAL_ORIGIN_REGEX,
+                   allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(LocalHostOnly)       # added last, so it runs first
 
 _BASE = os.path.dirname(os.path.abspath(__file__))
+
+MAX_PROMPT_CHARS = 2000
+MAX_WS_MESSAGE_CHARS = 200_000
+NOTHING_RUNNING = "Nothing is running"      # the page looks for this text
+
+# Preparing a scenario can wait minutes for the language model or for NASA. It has
+# its own threads, so it cannot use up the ones that advance running simulations.
+_PREPARE_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="prepare")
+# Per connection: the current request, and one that was replaced or cancelled but
+# cannot be interrupted. Of any further requests only the newest is kept.
+MAX_PREPARING = 2
+# Slow REST calls share this many threads and leave the rest for /api/health etc.
+_slow_calls = anyio.CapacityLimiter(16)
+
+
+async def _run_slow(function, *args):
+    return await anyio.to_thread.run_sync(function, *args, limiter=_slow_calls)
+
 
 @app.get("/")
 async def serve_ui():
     return FileResponse(os.path.join(_BASE, "index_rebound.html"))
 
-# ── HELPER: live RAG doc count ────────────────────────────────
+
 def get_rag_doc_count() -> int:
-    try:
-        import chromadb
-        client = chromadb.PersistentClient(path="./chroma_db")
-        col = client.get_collection("orbital_dynamics")
-        return col.count()
-    except Exception:
-        return 0
+    """Live document count, 0 when the database is not built."""
+    import query_rag
+    return query_rag.status()["documents"]
+
 
 # ── REQUEST MODELS ────────────────────────────────────────────
 
 class SimRequest(BaseModel):
-    prompt: str              # "simulate a hot Jupiter system"
-    frames_per_second: int = 30
-    steps_per_frame: int   = 2   # physics steps between each sent frame
+    prompt: str = Field(max_length=MAX_PROMPT_CHARS)     # "simulate a hot Jupiter system"
+    frames_per_second: int = Field(30, ge=1, le=120)
+    steps_per_frame: int = Field(2, ge=1, le=100)        # physics steps between frames
+
 
 class ChatRequest(BaseModel):
     message: str
 
+
 # ── WEBSOCKET SIMULATION STREAM ───────────────────────────────
+
+def _finite(value, label, low, high):
+    """A number from the client limited to [low, high]. Raises ValueError."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError(f"{label} must be a number")
+    try:
+        number = float(value)
+    except ValueError:
+        raise ValueError(f"{label} must be a number") from None
+    if not math.isfinite(number) or number <= 0:
+        raise ValueError(f"{label} must be greater than 0")
+    return min(max(number, low), high)
+
+
+def _origin_allowed(websocket):
+    """Browsers do not apply CORS to WebSockets, so other sites are refused here."""
+    origin = websocket.headers.get("origin")
+    if origin is None:                      # not a browser
+        return True
+    origin = origin.rstrip("/")
+    same_host = origin.split("://")[-1] == websocket.headers.get("host")
+    return bool(same_host or origin in config.CORS_ORIGINS or "*" in config.CORS_ORIGINS
+                or re.fullmatch(config.LOCAL_ORIGIN_REGEX, origin))
+
+
+class ClientGone(Exception):
+    """The connection closed while something was being sent."""
+
+
+class SimulationSession:
+    """One client connection and its simulation."""
+
+    def __init__(self, websocket):
+        self.ws = websocket
+        self.inbox = asyncio.Queue()
+        self.engine = None
+        self.playing = False
+        self.speed = 1.0
+        self.fps = 30.0
+        self.steps_per_frame = 2
+        self.loading = 0            # number of the newest start request
+        self.next_frame = 0.0
+        self.preparing = 0          # start requests occupying a thread
+        self.waiting = None         # newest start request without a thread yet
+        self.tasks = set()
+        self.checking = None        # number of the start whose accuracy is being checked
+
+    async def send(self, kind, **fields):
+        text = json.dumps({"type": kind, **fields})
+        try:
+            await self.ws.send_text(text)
+        except (WebSocketDisconnect, RuntimeError) as exc:
+            raise ClientGone from exc
+
+    async def run(self):
+        reader = asyncio.create_task(self._read())
+        try:
+            while True:
+                item = await self._next_item()
+                if item is None:
+                    await self._send_next_frame()
+                elif item[0] == "closed":
+                    break
+                elif item[0] == "accuracy":
+                    if item[1] == self.loading:       # otherwise about a simulation that is gone
+                        self.checking = None
+                        await self.send("accuracy", data=item[2])
+                elif item[0] == "loaded":
+                    if item[1] == self.loading:       # otherwise replaced or stopped meanwhile
+                        await self._loaded(item[2])
+                else:
+                    await self._handle_safely(item[1])
+        except ClientGone:
+            pass
+        finally:
+            reader.cancel()
+            for task in self.tasks:
+                task.cancel()
+
+    async def _read(self):
+        try:
+            while True:
+                self.inbox.put_nowait(("message", await self.ws.receive_text()))
+        except Exception:           # disconnected, or not a text message
+            self.inbox.put_nowait(("closed", None))
+
+    async def _next_item(self):
+        """The next thing to handle, or None when a frame is due."""
+        if not (self.playing and self.engine):
+            return await self.inbox.get()
+        if not self.inbox.empty():
+            return self.inbox.get_nowait()
+        delay = self.next_frame - time.monotonic()
+        if delay <= 0:
+            return None
+        try:
+            return await asyncio.wait_for(self.inbox.get(), delay)
+        except asyncio.TimeoutError:
+            return None
+
+    async def _handle_safely(self, raw):
+        """A bad message gets an error reply; the connection stays usable."""
+        try:
+            if len(raw) > MAX_WS_MESSAGE_CHARS:
+                raise ValueError("Message too large")
+            try:
+                msg = json.loads(raw)
+            except ValueError:
+                raise ValueError("Message is not valid JSON") from None
+            if not isinstance(msg, dict):
+                raise ValueError("Message must be a JSON object")
+            await self._handle(msg)
+        except ClientGone:
+            raise
+        except ValueError as exc:
+            await self.send("error", message=str(exc))
+        except Exception as exc:
+            log.exception("Action failed")
+            await self.send("error", message=f"Request failed: {exc}")
+
+    async def _handle(self, msg):
+        action = msg.get("action", "")
+
+        if action == "start":
+            await self._start(msg)
+
+        elif action == "pause":
+            self.playing = False
+            await self.send("status", message="Paused")
+
+        elif action in ("resume", "reset", "get_elements", "get_accuracy") and not self.engine:
+            await self.send("status", message=NOTHING_RUNNING)
+
+        elif action == "resume":
+            self.playing = True
+            self.next_frame = time.monotonic()
+            await self.send("status", message="Resumed")
+
+        elif action == "reset":
+            self.playing = False
+            self.engine.reset()
+            await self.send("frame", data=self.engine.get_frame())
+            await self.send("status", message="Reset")
+
+        elif action == "set_speed":
+            speed = _finite(msg.get("multiplier", 1.0), "multiplier", 0.01, 100)
+            if self.engine:
+                self.engine.t_per_frame *= speed / self.speed
+            self.speed = speed
+
+        elif action == "stop":
+            self.playing = False
+            self.engine = None
+            self.loading += 1
+            self.waiting = None
+            await self.send("status", message="Stopped")
+
+        elif action == "get_elements":
+            await self.send("elements", data=self.engine.get_orbital_elements())
+
+        elif action == "get_accuracy":
+            if self.checking != self.loading:
+                # May query Horizons for several seconds, so it gets its own
+                # copy and the simulation keeps running
+                self.checking = self.loading
+                self._background(self._check_accuracy(self.loading, self.engine.snapshot()))
+
+        else:
+            raise ValueError(f"Unknown action {str(action)[:40]!r}")
+
+    async def _start(self, msg):
+        prompt = msg.get("prompt", "solar system")
+        if not isinstance(prompt, str) or len(prompt) > MAX_PROMPT_CHARS:
+            raise ValueError(f"prompt must be text of at most {MAX_PROMPT_CHARS} characters")
+        self.fps = _finite(msg.get("fps", 30), "fps", 1, 60)
+        self.steps_per_frame = max(1, round(
+            _finite(msg.get("steps_per_frame", 2), "steps_per_frame", 1, 100)))
+        self.playing = False
+        self.engine = None
+        self.loading += 1
+        await self.send("status", message=f"Generating scenario: {prompt}")
+        self.waiting = (self.loading, prompt, msg.get("custom_bodies"))
+        self._prepare_waiting()
+
+    def _prepare_waiting(self):
+        if self.waiting and self.preparing < MAX_PREPARING:
+            request, self.waiting = self.waiting, None
+            self.preparing += 1
+            self._background(self._prepare(*request))
+
+    async def _prepare(self, number, prompt, custom_bodies):
+        try:
+            result = await asyncio.get_running_loop().run_in_executor(
+                _PREPARE_POOL, simulation_service.prepare, prompt, custom_bodies)
+            self.inbox.put_nowait(("loaded", number, result))
+        finally:
+            self.preparing -= 1
+            self._prepare_waiting()
+
+    def _background(self, coroutine):
+        task = asyncio.create_task(coroutine)
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+
+    async def _check_accuracy(self, number, engine):
+        from orbital_accuracy import compute_accuracy
+        try:
+            report = await _run_slow(compute_accuracy, engine)
+        except Exception as exc:
+            log.exception("Accuracy check failed")
+            report = {"error": f"Accuracy check failed: {exc}", "metrics": {}}
+        self.inbox.put_nowait(("accuracy", number, report))
+
+    async def _loaded(self, result):
+        if not result["ok"]:
+            await self.send("error", message=result["error"])
+            return
+        scenario, engine = result["scenario"], result["engine"]
+        await self.send("status", message=f"Loading simulation: {scenario.get('name', '?')}")
+        engine.t_per_frame *= self.speed
+        self.engine = engine
+        data = {
+            "name":        scenario.get("name", "Simulation"),
+            "description": scenario.get("description", ""),
+            "integrator":  scenario.get("integrator", "ias15"),
+            "N":           engine.sim.N,
+            "scale":       engine.scale,
+            "bodies_meta": engine.body_info,
+            "units":       scenario.get("units", "solar"),
+            "data_source": result["data_source"],
+            "notices":     result["notices"],
+            "orbits":      result.get("orbits", []),
+            "modifications": result.get("modifications", []),
+        }
+        await self.send("scenario", source=result.get("source", "ai"), data=data)
+        await self.send("frame", data=result["frame"])
+        self.playing = True
+        self.next_frame = time.monotonic() + 1.0 / self.fps
+
+    async def _send_next_frame(self):
+        try:
+            frame = await asyncio.to_thread(self.engine.step, self.steps_per_frame)
+        except Exception as exc:
+            self.playing = False
+            await self.send("error", message=f"Simulation error: {exc}")
+            return
+        await self.send("frame", data=frame)
+        # Keep to the frame rate; after a slow step do not try to catch up
+        self.next_frame = max(self.next_frame + 1.0 / self.fps, time.monotonic())
+
 
 @app.websocket("/ws/sim")
 async def websocket_sim(websocket: WebSocket):
     """
     WebSocket endpoint for live simulation streaming.
-    
+
     Protocol:
       CLIENT → SERVER: JSON with action
-        {"action": "start", "prompt": "hot jupiter system", "fps": 30}
+        {"action": "start", "prompt": "hot jupiter system", "fps": 30, "steps_per_frame": 2}
+             optional "custom_bodies": [{name, mass, x, y, vx, vy, ...}]
         {"action": "pause"}
         {"action": "resume"}
         {"action": "reset"}
         {"action": "stop"}
         {"action": "set_speed", "multiplier": 2.0}
-    
-      SERVER → CLIENT: JSON frames
-        {"type": "scenario", "data": {name, description, N, integrator, scale, bodies[]}}
-        {"type": "frame",    "data": {t, N, bodies[], energy_drift}}
-        {"type": "error",    "message": "..."}
+        {"action": "get_elements"}
+        {"action": "get_accuracy"}
+
+      SERVER → CLIENT:
+        {"type": "scenario", "source": "...", "data": {name, description, N, integrator, scale,
+             bodies_meta[], units, data_source, notices[], orbits[], modifications[]}}
+        {"type": "frame",    "data": {t, N, bodies[], energy_drift, collision, events[]?}}
+        {"type": "elements", "data": [...]}
+        {"type": "accuracy", "data": {...}}
+        {"type": "error",    "message": "..."}      the connection stays open
         {"type": "status",   "message": "Generating scenario..."}
+             "Nothing is running" answers an action that needs a simulation
+
+    A new "start" or a "stop" cancels a scenario that is still being prepared.
     """
+    if not _origin_allowed(websocket):
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
-    
-    engine = None
-    playing = False
-    speed_multiplier = 1.0
-    fps = 30
-    steps_per_frame = 2
-
-    async def send(obj):
-        await websocket.send_text(json.dumps(obj))
-
-    try:
-        while True:
-            # Non-blocking receive with timeout for simulation loop
-            try:
-                if playing and engine:
-                    # Try to receive message without blocking
-                    try:
-                        raw = await asyncio.wait_for(websocket.receive_text(), timeout=0.001)
-                        msg = json.loads(raw)
-                    except asyncio.TimeoutError:
-                        msg = None
-                else:
-                    # Blocking receive when paused
-                    raw = await websocket.receive_text()
-                    msg = json.loads(raw)
-            except WebSocketDisconnect:
-                break
-
-            # Handle incoming message
-            if msg:
-                action = msg.get("action", "")
-
-                if action == "start":
-                    prompt        = msg.get("prompt", "solar system")
-                    fps           = msg.get("fps", 30)
-                    steps_per_frame = msg.get("steps_per_frame", 2)
-                    custom_bodies = msg.get("custom_bodies", None)
-
-                    await send({"type": "status", "message": f"Generating scenario: {prompt}"})
-
-                    # Custom bodies from editor — bypass AI entirely
-                    if custom_bodies:
-                        scenario = {
-                            "name": prompt,
-                            "description": f"Custom: {len(custom_bodies)} bodies",
-                            "units": "solar", "integrator": "ias15",
-                            "t_per_frame": 0.005, "scale": 180.0, "collisions": True,
-                            "bodies": [
-                                {
-                                    "name":   b.get("name", f"Body {i}"),
-                                    "mass":   float(b.get("mass", 1e-3)),
-                                    "x":      float(b.get("x", 0)),
-                                    "y":      float(b.get("y", 0)),
-                                    "vx":     float(b.get("vx", 0)),
-                                    "vy":     float(b.get("vy", 0)),
-                                    "color":  b.get("color", "#aaaaaa"),
-                                    "radius": int(b.get("radius", 6)),
-                                    "type":   b.get("type", "planet"),
-                                }
-                                for i, b in enumerate(custom_bodies)
-                            ]
-                        }
-                        result = {"ok": True, "scenario": scenario, "source": "editor"}
-                    else:
-                        # Generate scenario via AI
-                        try:
-                            from ai_scenario_generator import get_scenario
-                            result = get_scenario(prompt)
-                        except ImportError:
-                            from ai_scenario_generator import get_scenario
-                            result = get_scenario(prompt)
-
-                    if not result["ok"]:
-                        await send({"type": "error", "message": result.get("error", "Failed to generate scenario")})
-                        continue
-
-                    scenario = result["scenario"]
-                    await send({"type": "status", "message": f"Loading simulation: {scenario.get('name', '?')}"})
-
-                    # Initialize REBOUND engine
-                    try:
-                        import rebound
-                        from rebound_engine import ReboundEngine
-                    except ImportError:
-                        from rebound_engine import ReboundEngine
-
-                    engine = ReboundEngine()
-
-                    # Handle Horizons-based scenarios
-                    if "use_horizons" in scenario:
-                        initial_frame = engine.load_from_horizons(
-                            scenario["use_horizons"],
-                            integrator=scenario.get("integrator", "ias15")
-                        )
-                        engine.t_per_frame = scenario.get("t_per_frame", 0.005)
-                        engine.scale       = scenario.get("scale", 180.0)
-                    else:
-                        initial_frame = engine.load_scenario(scenario)
-
-                    # Apply speed multiplier to t_per_frame
-                    engine.t_per_frame *= speed_multiplier
-
-                    # Send scenario metadata
-                    await send({
-                        "type":  "scenario",
-                        "source": result.get("source", "ai"),
-                        "data":  {
-                            "name":        scenario.get("name", "Simulation"),
-                            "description": scenario.get("description", ""),
-                            "integrator":  scenario.get("integrator", "ias15"),
-                            "N":           engine.sim.N,
-                            "scale":       engine.scale,
-                            "bodies_meta": engine.body_info,
-                        }
-                    })
-
-                    # Send first frame
-                    await send({"type": "frame", "data": initial_frame})
-                    playing = True
-
-                elif action == "pause":
-                    playing = False
-                    await send({"type": "status", "message": "Paused"})
-
-                elif action == "resume":
-                    if engine:
-                        playing = True
-                        await send({"type": "status", "message": "Resumed"})
-
-                elif action == "reset":
-                    if engine:
-                        engine.reset()
-                        playing = False
-                        await send({"type": "frame", "data": engine.get_frame()})
-                        await send({"type": "status", "message": "Reset"})
-
-                elif action == "set_speed":
-                    mult = float(msg.get("multiplier", 1.0))
-                    if engine:
-                        # Adjust t_per_frame proportionally
-                        engine.t_per_frame = engine.t_per_frame / speed_multiplier * mult
-                    speed_multiplier = mult
-
-                elif action == "stop":
-                    playing = False
-                    engine  = None
-                    await send({"type": "status", "message": "Stopped"})
-
-                elif action == "get_elements":
-                    if engine:
-                        elements = engine.get_orbital_elements()
-                        await send({"type": "elements", "data": elements})
-
-                elif action == "get_accuracy":
-                    if engine:
-                        from orbital_accuracy import compute_accuracy
-                        report = compute_accuracy(engine)
-                        await send({"type": "accuracy", "data": report})
-
-            # Simulation loop: send frame if playing
-            if playing and engine:
-                try:
-                    for _ in range(steps_per_frame):
-                        frame = engine.step()
-                    await send({"type": "frame", "data": frame})
-                    # Target fps
-                    await asyncio.sleep(1.0 / fps)
-                except Exception as e:
-                    await send({"type": "error", "message": f"Simulation error: {str(e)}"})
-                    playing = False
-
-    except WebSocketDisconnect:
-        pass
-    except Exception as e:
-        try:
-            await send({"type": "error", "message": str(e)})
-        except:
-            pass
+    await SimulationSession(websocket).run()
 
 
 # ── REST ENDPOINTS ────────────────────────────────────────────
@@ -257,208 +379,133 @@ async def simulate_once(req: SimRequest):
     Non-streaming: generate scenario + compute N frames, return all at once.
     Useful for generating trajectory plots without WebSocket.
     """
-    try:
-        from ai_scenario_generator import get_scenario
-    except ImportError:
-        from ai_scenario_generator import get_scenario
+    return await _run_slow(_simulate_once, req)
 
-    result = get_scenario(req.prompt)
+
+def _simulate_once(req):
+    result = simulation_service.prepare(req.prompt)
     if not result["ok"]:
-        return JSONResponse({"error": result.get("error")}, status_code=400)
-
-    scenario = result["scenario"]
-
+        return JSONResponse({"error": result["error"]}, status_code=400)
+    engine = result["engine"]
+    n_frames = min(req.frames_per_second * 5, 300)      # 5 seconds of simulation
+    deadline = time.monotonic() + 60
+    frames, notices = [], list(result["notices"])
     try:
-        import rebound
-        from rebound_engine import ReboundEngine
-    except ImportError:
-        from rebound_engine import ReboundEngine
-
-    engine = ReboundEngine()
-
-    if "use_horizons" in scenario:
-        engine.load_from_horizons(scenario["use_horizons"], scenario.get("integrator", "ias15"))
-        engine.t_per_frame = scenario.get("t_per_frame", 0.005)
-        engine.scale       = scenario.get("scale", 180.0)
-    else:
-        engine.load_scenario(scenario)
-
-    # Compute frames
-    n_frames = req.frames_per_second * 5  # 5 seconds of simulation
-    frames = []
-    for _ in range(min(n_frames, 300)):  # cap at 300 frames
-        frames.append(engine.step(req.steps_per_frame))
-
+        for _ in range(n_frames):
+            frames.append(engine.step(req.steps_per_frame))
+            if time.monotonic() > deadline:
+                notices.append(f"Stopped after {len(frames)} of {n_frames} frames: time limit")
+                break
+    except Exception as exc:
+        notices.append(f"Stopped after {len(frames)} of {n_frames} frames: {exc}")
     return {
-        "scenario": scenario,
+        "scenario": result["scenario"],
         "source":   result.get("source", "ai"),
         "frames":   frames,
         "elements": engine.get_orbital_elements(),
+        "data_source": result["data_source"],
+        "notices":  notices,
     }
 
 
 @app.post("/api/chat")
 async def chat(req: ChatRequest):
-    """Existing chat endpoint — unchanged from your original api_server.py"""
-    try:
-        from query_rag import query_rag_multi, is_orbital_query
-        from intent_parser import parse_intent, answer_with_rag
-        from physics_engine import compute_orbit, compute_hohmann, compute_multi_orbit, SOLAR_SYSTEM
-        from visualizer import plot_orbit, plot_hohmann, plot_multi_orbit
+    """
+    Answer a question. Returns text, plot, data, intent and sim_prompt, plus
+    sources, answer_type, model and notes (see chat_service.py).
+    """
+    return await _run_slow(_chat, req.message)
 
-        msg = req.message.strip()
 
-        if not is_orbital_query(msg):
-            return {
-                "text": "I specialize in orbital mechanics. Ask about planet orbits, transfers, Lagrange points, Kepler's laws, or tell me to simulate anything!",
-                "plot": None, "data": None, "intent": None, "sim_prompt": None
-            }
-
-        intent     = parse_intent(msg)
-        rag_ctx    = query_rag_multi(msg)
-        text_ans   = answer_with_rag(msg, rag_ctx) if rag_ctx else "No relevant data found."
-
-        # Detect if user wants a simulation → return sim_prompt for frontend
-        sim_keywords = ["simulate", "show", "animate", "visualize", "watch", "run", "model"]
-        wants_sim = any(k in msg.lower() for k in sim_keywords)
-        sim_prompt = msg if wants_sim else None
-
-        plot_b64 = None
-        num_data = None
-        body   = (intent.get("body") or "").lower()
-        action = (intent.get("action") or "").lower()
-
-        if intent.get("intent") in ["simulate","plot"] and body in SOLAR_SYSTEM:
-            dur   = intent.get("duration_days") or 365
-            orbit = compute_orbit(body, duration_days=int(dur))
-            if orbit:
-                plot_b64 = plot_orbit(orbit, f"{body.title()} — {int(dur)}d Trajectory")
-                num_data = orbit["elements"]
-
-        elif "transfer" in action or "hohmann" in msg.lower():
-            bodies = [b for b in SOLAR_SYSTEM if b in msg.lower()]
-            b1 = bodies[0] if len(bodies) > 0 else "earth"
-            b2 = bodies[1] if len(bodies) > 1 else "mars"
-            tf = compute_hohmann(b1, b2)
-            if tf:
-                plot_b64 = plot_hohmann(tf)
-                num_data = {"from":b1,"to":b2,"transfer_days":tf["transfer_days"],
-                            "delta_v1":tf["delta_v1"],"delta_v2":tf["delta_v2"]}
-
-        elif "solar system" in msg.lower() or "all planets" in msg.lower():
-            orbits = compute_multi_orbit(["mercury","venus","earth","mars","jupiter","saturn"],365)
-            if orbits:
-                plot_b64 = plot_multi_orbit(orbits,"Inner & Outer Solar System")
-                num_data = {p["body"]:p["elements"] for p in orbits}
-
-        return {"text": text_ans, "plot": plot_b64, "data": num_data,
-                "intent": intent, "sim_prompt": sim_prompt}
-
-    except Exception as e:
-        return {"text": f"Error: {str(e)}", "plot": None, "data": None,
-                "intent": None, "sim_prompt": None}
+def _chat(message):
+    import chat_service
+    return chat_service.answer(message)
 
 
 @app.get("/api/health")
-async def health():
+def health():
+    """Always 200 while the server runs; the fields say which parts are usable."""
+    import ollama_client
+    import query_rag
     try:
         import rebound
         rb_ver = rebound.__version__
-    except:
+    except Exception:
         rb_ver = "not installed"
+    rag, llm = query_rag.status(), ollama_client.status()
     return {
         "status": "online",
         "rebound": rb_ver,
-        "model": "llama3.1",
-        "rag_docs": get_rag_doc_count(),   # live count, not hardcoded
+        "model": config.MODEL,
+        "rag_docs": rag["documents"],
+        "rag_ready": rag["ready"],
+        "ollama": llm["running"],
+        "model_installed": llm["model_installed"],
+        "messages": [m for m in (rag["message"], llm["message"]) if m],
     }
 
 
 @app.get("/api/accuracy")
-async def accuracy_check(years: float = 0.0):
+async def accuracy_check(years: float = Query(0.0, ge=0, le=1000, allow_inf_nan=False)):
     """
     Load the solar system from NASA JPL Horizons, optionally integrate
     forward `years` years, then compare orbital elements against known
     reference values.
 
-    ?years=N  — integration time before measuring (default 0)
+    ?years=N  — integration time before measuring (default 0, at most 1000)
     """
+    return await _run_slow(_accuracy_check, years)
+
+
+def _accuracy_check(years):
     try:
-        from rebound_engine import ReboundEngine
         from orbital_accuracy import compute_accuracy
-
-        engine = ReboundEngine()
-        engine.load_from_horizons(
-            ["Sun", "Mercury", "Venus", "Earth", "Mars",
-             "Jupiter", "Saturn", "Uranus", "Neptune"],
-            integrator="ias15"
-        )
-
+        engine = simulation_service.load_horizons(simulation_service.SOLAR_SYSTEM_BODIES)
         if years > 0:
-            engine.sim.integrate(float(years))
-
+            engine.sim.integrate(years)
         report = compute_accuracy(engine)
         report["integration_years"] = years
         return report
     except Exception as e:
+        log.warning("Accuracy check failed: %s", e)
         return JSONResponse({"error": str(e)}, status_code=500)
+
 
 @app.get("/api/horizons")
 async def horizons_scenario():
     """
     Return a scenario dict built from live NASA JPL Horizons data.
-    REBOUND fetches actual positions/velocities for today's date.
-    The frontend can POST this straight to the WebSocket 'start' action.
+    REBOUND fetches actual positions/velocities for the current time.
     """
-    BODIES = ["Sun","Mercury","Venus","Earth","Mars","Jupiter","Saturn","Uranus","Neptune"]
-    STYLES = {
-        "Sun":     {"color":"#fff200","radius":22,"type":"star"},
-        "Mercury": {"color":"#b5b5b5","radius":4, "type":"planet"},
-        "Venus":   {"color":"#e8cda0","radius":6, "type":"planet"},
-        "Earth":   {"color":"#4fffb0","radius":7, "type":"planet"},
-        "Mars":    {"color":"#ff6b35","radius":5, "type":"planet"},
-        "Jupiter": {"color":"#c88b3a","radius":14,"type":"planet"},
-        "Saturn":  {"color":"#e4d191","radius":12,"type":"planet"},
-        "Uranus":  {"color":"#7de8e8","radius":9, "type":"planet"},
-        "Neptune": {"color":"#3f54ba","radius":9, "type":"planet"},
-    }
+    return await _run_slow(_horizons_scenario)
+
+
+def _horizons_scenario():
     try:
-        import rebound, math
-        sim = rebound.Simulation()
-        sim.units = ('AU','yr','Msun')
-        for name in BODIES:
-            sim.add(name)
-        sim.move_to_com()
-
-        bodies = []
-        for i, p in enumerate(sim.particles):
-            name  = BODIES[i]
-            style = STYLES.get(name, {"color":"#aaaaaa","radius":5,"type":"planet"})
-            bodies.append({
-                "name":   name,
-                "mass":   p.m,
-                "x":      round(p.x,  8),
-                "y":      round(p.y,  8),
-                "vx":     round(p.vx, 8),
-                "vy":     round(p.vy, 8),
-                **style,
-            })
-
+        engine = simulation_service.load_horizons(simulation_service.SOLAR_SYSTEM_BODIES)
+        from rebound_engine import jd_to_iso
+        epoch = jd_to_iso(engine._epoch_jd) + " UTC"
+        frame = engine.get_frame()
+        bodies = [{k: b[k] for k in ("name", "mass", "x", "y", "z", "vx", "vy", "vz",
+                                     "color", "radius", "type")} for b in frame["bodies"]]
         return {
             "ok": True,
             "scenario": {
                 "name":        "Solar System — Live NASA Data",
-                "description": "Real positions from NASA JPL Horizons (today)",
+                "description": f"Real positions from NASA JPL Horizons ({epoch})",
                 "units":       "solar",
                 "integrator":  "ias15",
                 "t_per_frame": 0.005,
                 "scale":       45.0,
                 "collisions":  False,
+                "epoch":       epoch,
                 "bodies":      bodies,
             }
         }
     except Exception as e:
+        log.warning("Horizons request failed: %s", e)
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
 
 @app.get("/api/examples")
 async def examples():
@@ -484,9 +531,11 @@ async def examples():
 
 if __name__ == "__main__":
     import uvicorn
+    if hasattr(sys.stdout, "reconfigure"):      # the banner breaks redirected output on Windows
+        sys.stdout.reconfigure(errors="replace")
     print("\n  ╔══════════════════════════════════════════╗")
     print("  ║   ASTRO THESAURUS — REBOUND Server       ║")
-    print("  ║   API:  http://localhost:8000             ║")
-    print("  ║   WS:   ws://localhost:8000/ws/sim        ║")
-    print("  ╚══════════════════════════════════════════╝\n")
-    uvicorn.run(app, host="0.0.0.0", port=8000, reload=False)
+    print("  ╚══════════════════════════════════════════╝")
+    print(f"     App:  http://localhost:{config.PORT}")
+    print(f"     WS:   ws://localhost:{config.PORT}/ws/sim\n")
+    uvicorn.run(app, host=config.HOST, port=config.PORT, reload=False)

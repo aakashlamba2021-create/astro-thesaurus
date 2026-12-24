@@ -8,6 +8,12 @@ import math
 # Physical constants in solar units (AU, yr, Msun)
 G_SOLAR = 4 * math.pi**2  # AU^3 yr^-2 Msun^-1
 
+# The same constant as REBOUND uses for units ('AU', 'yr', 'Msun'). It is 4e-5
+# smaller than 4*pi^2 because REBOUND's year is the Julian year (365.25 days),
+# while 4*pi^2 assumes the slightly longer Gaussian year. Initial conditions for
+# a simulation must use this one, or "circular" orbits come out with e = 4e-5.
+G_REBOUND = 1.3271244004193938e20 * 31_557_600.0**2 / 149_597_870_700.0**3
+
 def circular_orbit_velocity(mass_central, radius):
     """
     Calculate circular orbital velocity for a body orbiting at given radius.
@@ -58,10 +64,16 @@ def binary_velocities(mass1, mass2, separation, eccentricity=0.0):
     """
     Calculate velocities for two bodies in binary orbit.
     
+    For eccentricity > 0 the returned speeds are those at PERIASTRON, so the
+    bodies must be placed separation * (1 - eccentricity) apart, not
+    `separation` apart. Doing the latter gives a different (possibly unbound)
+    orbit.
+    
     Args:
         mass1: Mass of first body (solar masses)
         mass2: Mass of second body (solar masses)
-        separation: Distance between bodies (AU)
+        separation: Semi-major axis of the relative orbit (AU); equals the
+            distance between the bodies when the orbit is circular
         eccentricity: Orbital eccentricity (0 = circular)
     
     Returns:
@@ -140,6 +152,138 @@ def check_orbit_stability(mass_central, radius, velocity):
         "energy": energy,
         "is_stable": velocity >= v_circ * 0.5 and velocity < v_esc * 1.5
     }
+
+
+# ── WHICH BODY DOES THIS ONE ORBIT? ───────────────────────────
+#
+# Orbital elements and orbit classification only mean something relative to the
+# right centre: the Moon orbits Earth, not the Sun, and a circumbinary planet
+# orbits the barycentre of both stars. Bodies here are plain dicts with
+# mass/x/y/z/vx/vy/vz (missing components default to 0).
+
+COMPARABLE_MASS_RATIO = 0.1   # companions above this fraction form a "multiple"
+
+
+def _vec(body, keys):
+    return tuple(float(body.get(k, 0.0) or 0.0) for k in keys)
+
+
+def _pos(body):
+    return _vec(body, ("x", "y", "z"))
+
+
+def _vel(body):
+    return _vec(body, ("vx", "vy", "vz"))
+
+
+def _dist(a, b):
+    return math.sqrt(sum((p - q) ** 2 for p, q in zip(_pos(a), _pos(b))))
+
+
+def barycentre(bodies, indices):
+    """Total mass, position and velocity of a group of bodies, as a body dict."""
+    total = sum(float(bodies[i].get("mass", 0.0) or 0.0) for i in indices)
+    if total <= 0:
+        return None
+    out = {"mass": total}
+    for k in ("x", "y", "z", "vx", "vy", "vz"):
+        out[k] = sum(float(bodies[i].get("mass", 0.0) or 0.0) *
+                     float(bodies[i].get(k, 0.0) or 0.0) for i in indices) / total
+    return out
+
+
+def find_host(bodies, index):
+    """
+    Return the list of indices that body `index` orbits, or [] for the root.
+
+    One index   -> an ordinary host (star, or the planet a moon belongs to).
+    Two or more -> the body orbits the barycentre of that group (circumbinary).
+
+    Method: a body belongs to a lighter-than-the-star host when it lies inside
+    that host's Hill sphere, r_H = d (m / 3M)^(1/3); the nearest such host wins.
+    Otherwise it orbits the dominant mass, or the barycentre of a compact
+    group of comparable masses it is well outside of.
+    """
+    masses = [float(b.get("mass", 0.0) or 0.0) for b in bodies]
+    if len(bodies) < 2 or max(masses) <= 0:
+        return []
+    root = max(range(len(bodies)), key=lambda i: (masses[i], -i))
+    if index == root:
+        return []
+
+    # Hosts must be heavier (list order breaks exact ties, e.g. equal stars)
+    heavier = [j for j in range(len(bodies)) if j != index and masses[j] > 0 and
+               (masses[j] > masses[index] or (masses[j] == masses[index] and j < index))]
+    if not heavier:
+        return [root]
+
+    # Moons: inside the Hill sphere of a non-root body
+    in_hill = []
+    for j in heavier:
+        if j == root:
+            continue
+        r_hill = _dist(bodies[j], bodies[root]) * (masses[j] / (3 * masses[root])) ** (1 / 3)
+        d = _dist(bodies[index], bodies[j])
+        if 0 < d < r_hill:
+            in_hill.append((d, j))
+    if in_hill:
+        return [min(in_hill)[1]]
+
+    # Multiple stars: outside the whole group -> barycentre
+    group = [j for j in heavier if masses[j] >= COMPARABLE_MASS_RATIO * masses[root]]
+    if len(group) > 1:
+        centre = barycentre(bodies, group)
+        extent = max(_dist(bodies[j], centre) for j in group)
+        if _dist(bodies[index], centre) > 2 * extent:
+            return sorted(group)
+        return [max(group, key=lambda j: masses[j] /
+                    max(_dist(bodies[index], bodies[j]), 1e-30) ** 2)]
+    return [root]
+
+
+def relative_orbit(host, body, G=G_SOLAR):
+    """
+    Two-body orbit of `body` relative to `host` (both body dicts).
+
+    Returns None when undefined (zero separation or no mass). Uses the total
+    mass, so it is exact for comparable masses. `a` is negative for hyperbolic
+    orbits, following the usual convention, and inf for a parabola.
+    """
+    mu = G * (float(host.get("mass", 0.0) or 0.0) + float(body.get("mass", 0.0) or 0.0))
+    r_vec = [p - q for p, q in zip(_pos(body), _pos(host))]
+    v_vec = [p - q for p, q in zip(_vel(body), _vel(host))]
+    r = math.sqrt(sum(c * c for c in r_vec))
+    if r <= 0 or mu <= 0:
+        return None
+    v2 = sum(c * c for c in v_vec)
+    rv = sum(p * q for p, q in zip(r_vec, v_vec))
+    e_vec = [((v2 - mu / r) * p - rv * q) / mu for p, q in zip(r_vec, v_vec)]
+    e = math.sqrt(sum(c * c for c in e_vec))
+    energy = v2 / 2 - mu / r
+    a = math.inf if energy == 0 else -mu / (2 * energy)
+    h2 = max(r * r * v2 - rv * rv, 0.0)
+    return {
+        "a": a, "e": e, "r": r, "speed": math.sqrt(v2), "mu": mu,
+        "energy": energy, "periapsis": h2 / (mu * (1 + e)),
+        "v_circular": math.sqrt(mu / r), "v_escape": math.sqrt(2 * mu / r),
+        "period": 2 * math.pi * math.sqrt(a ** 3 / mu) if 0 < a < math.inf else None,
+    }
+
+
+def classify_eccentricity(e):
+    """Name the conic section for an eccentricity."""
+    # e is recomputed from positions and velocities, so an orbit requested with
+    # exactly 0.05 can come back as 0.04999999999999993, depending on the platform.
+    rounding = 1e-9
+    if e < 0.05 - rounding:
+        return "circular"
+    if e < 0.6 - rounding:
+        return "elliptical"
+    if e < 1 - 1e-6:                 # long-period comets reach 0.9999 and are bound
+        return "highly_eccentric"
+    if e <= 1 + 1e-6:
+        return "parabolic"
+    return "hyperbolic"
 
 
 # ── COMMON SYSTEMS ────────────────────────────────────────────

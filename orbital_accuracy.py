@@ -1,26 +1,39 @@
 """
 Orbital Accuracy Checker
 
-Three accuracy modes:
+"Accuracy" is not one number. A simulation can conserve energy to 15 digits and
+still be a poor prediction of the real sky, because the MODEL leaves things
+out. Every report therefore carries separate `metrics`, each with a plain
+statement of what it does and does not show:
 
-predictive  : Gold standard. Integrates forward from load epoch, then re-queries
-              NASA JPL Horizons at (start_date + t_years) and compares actual XYZ
-              positions. Error reported in km. Only available when simulation was
-              loaded via load_from_horizons().
+  energy              integration error: did the integrator conserve energy?
+  angular_momentum    integration error, independent of energy
+  element_stability   how far orbits moved from their t=0 shape. Real mutual
+                      perturbations change orbits too, so this is NOT an error.
+  reference_elements  difference from J2000 mean elements (solar system only)
+  ephemeris_position  distance from NASA JPL Horizons at the simulated date.
+                      The only comparison with reality.
 
-ephemeris   : Compares current orbital elements (a, e, P) against J2000 mean
-              elements from the REFERENCE table. Falls back when predictive is
-              unavailable and known solar-system bodies are present.
+`overall`/`grade` are kept for API compatibility; `measures` says what they mean
+in each mode. They are None when nothing meaningful can be scored.
 
-physics     : Compares current elements against t=0 snapshot + energy conservation.
-              Used for custom/exoplanet scenarios with no Horizons reference.
+Modes:
 
-Score formula for predictive mode (log-scale):
+predictive  : integrates forward from the load epoch, then re-queries Horizons at
+              epoch + t and compares XYZ positions. Only for simulations loaded
+              via load_from_horizons(), and only once time has advanced.
+ephemeris   : compares orbital elements (a, e, P) with the J2000 mean elements in
+              REFERENCE, for planets orbiting the Sun and the Moon orbiting Earth.
+physics     : compares elements with the t=0 snapshot, plus energy conservation.
+
+Score formula for predictive mode (log-scale, an arbitrary but monotonic scale):
     score = max(0, 100 - 10 * log10(max(error_km, 1)))
-    1 km → 100%  |  1 000 km → 70%  |  100 000 km → 50%  |  1 AU → ~18%
+    1 km → 100  |  1 000 km → 70  |  100 000 km → 50  |  1 AU → ~18
 """
 
 import math
+
+from orbital_physics import classify_eccentricity
 
 # ── REFERENCE ORBITAL ELEMENTS ────────────────────────────────
 # Units: a in AU, e dimensionless, P in years
@@ -64,6 +77,33 @@ def _grade(score: float) -> str:
     return "F"
 
 
+def _metric(value, unit, measures, note):
+    return {"value": value, "unit": unit, "measures": measures, "note": note}
+
+
+def conservation_metrics(engine) -> dict:
+    """Integration-quality metrics. They say nothing about agreement with reality."""
+    energy = engine.energy_drift()
+    momentum = engine.angular_momentum_drift()
+    return {
+        "energy": _metric(
+            energy, "relative", "Numerical integration error",
+            "|ΔE/E₀|. Small means the equations were solved well, not that they "
+            "describe the real system." if energy is not None else
+            "Not meaningful for this system (no reference energy)."),
+        "angular_momentum": _metric(
+            momentum, "relative", "Numerical integration error",
+            "|ΔL/L₀|, an independent check of the integrator." if momentum is not None else
+            "Not meaningful: the system has almost no net angular momentum."),
+    }
+
+
+MODEL_LIMITATIONS = [
+    "Newtonian point masses only: no general relativity, tides, or body shape",
+    "Bodies that are not in the simulation exert no pull (e.g. moons, asteroids)",
+]
+
+
 def physics_correctness(engine) -> dict:
     """
     Physics-based accuracy for ANY scenario — no reference table needed.
@@ -79,14 +119,18 @@ def physics_correctness(engine) -> dict:
        e_drift = |e_now - e₀| / max(e₀, 0.01)   ← floor avoids div-by-zero
        Score per body = max(0, 1 - mean(a_drift, e_drift)) × 100
 
-       At t=0 every scenario scores 100 % here. A bad integrator or an
-       unstable initial configuration will drift away over time, lowering
-       the score naturally.
+       At t=0 every scenario scores 100 % here. A bad integrator lowers the
+       score, but so do real perturbations between bodies, so a low value is
+       not proof of an error. Bodies that changed host (captured, ejected)
+       are listed under "unmatched" instead of being scored.
 
     2. Energy conservation  (20 % weight)
        drift = |E_now - E₀| / |E₀|
        Energy score = max(0, 1 - drift × 100) × 100
        A drift of 1 % or more zeroes this component.
+
+    `overall` blends the two and is kept for compatibility only; read
+    stability_score, energy_drift and `metrics` separately.
 
     Returns the same shape as compute_accuracy() plus:
         mode             : "physics"
@@ -107,9 +151,9 @@ def physics_correctness(engine) -> dict:
                     if "error" not in el}
 
     # ── Energy conservation ───────────────────────────────────
-    E_now   = engine.sim.energy()
-    e_drift = abs((E_now - engine._E0) / engine._E0) if engine._E0 != 0 else 0.0
-    energy_score = max(0.0, 1.0 - e_drift * 100.0) * 100.0
+    metrics = conservation_metrics(engine)
+    e_drift = metrics["energy"]["value"]
+    energy_score = None if e_drift is None else max(0.0, 1.0 - e_drift * 100.0) * 100.0
 
     # ── Orbital drift per body ────────────────────────────────
     body_results = []
@@ -126,29 +170,17 @@ def physics_correctness(engine) -> dict:
             unmatched.append(name)
             continue
 
-        a_now, a_0 = el["a"], t0["a"]
+        a_now, a_0 = el["a"], t0["a"]      # negative for hyperbolic orbits
         e_now, e_0 = el["e"], t0["e"]
 
-        if a_0 <= 0:
-            unmatched.append(name)
+        if el.get("primary") != t0.get("primary"):
+            unmatched.append(f"{name} (now orbits {el.get('primary')}, "
+                             f"started around {t0.get('primary')})")
             continue
 
         a_err       = _relative_error(a_now, a_0)
         e_err       = _relative_error(e_now, e_0, min_denominator=0.01)
         drift_score = max(0.0, 1.0 - (a_err + e_err) / 2.0) * 100.0
-
-        # Orbit type classification based on eccentricity
-        e_val = e_now
-        if e_val < 0.0:
-            orbit_type = "invalid"
-        elif e_val < 0.05:
-            orbit_type = "circular"
-        elif e_val < 0.5:
-            orbit_type = "elliptical"
-        elif e_val < 1.0:
-            orbit_type = "highly_elliptical"
-        else:
-            orbit_type = "hyperbolic (unbound)"
 
         body_results.append({
             "planet":     name,
@@ -157,7 +189,8 @@ def physics_correctness(engine) -> dict:
             "a_drift%":   round(a_err * 100, 4),
             "e_t0":       round(e_0,   6),  "e_now":  round(e_now, 6),
             "e_drift%":   round(e_err * 100, 4),
-            "orbit_type": orbit_type,
+            "orbit_type": classify_eccentricity(e_now),
+            "primary":    el.get("primary"),
         })
 
     if not body_results:
@@ -165,10 +198,16 @@ def physics_correctness(engine) -> dict:
             "overall": None, "grade": "N/A", "t_years": t_years,
             "bodies": [], "unmatched": unmatched, "mode": "physics",
             "note": "Could not compute orbital elements for any body.",
+            "metrics": metrics, "limitations": MODEL_LIMITATIONS,
         }
 
     stability_avg = sum(b["score"] for b in body_results) / len(body_results)
-    overall       = 0.8 * stability_avg + 0.2 * energy_score
+    overall       = stability_avg if energy_score is None else \
+        0.8 * stability_avg + 0.2 * energy_score
+    metrics["element_stability"] = _metric(
+        round(max(max(b["a_drift%"], b["e_drift%"]) for b in body_results), 4),
+        "% (largest change)", "Change of orbital shape since t = 0",
+        "Bodies pull on each other, so real orbits change too. This is not an error measure.")
 
     return {
         "overall":         round(overall, 2),
@@ -178,8 +217,12 @@ def physics_correctness(engine) -> dict:
         "unmatched":       unmatched,
         "mode":            "physics",
         "stability_score": round(stability_avg, 2),
-        "energy_score":    round(energy_score, 2),
-        "energy_drift":    round(e_drift, 12),
+        "energy_score":    None if energy_score is None else round(energy_score, 2),
+        "energy_drift":    e_drift,
+        "measures":        "Internal consistency since t = 0. There is no real-world "
+                           "reference for this scenario.",
+        "metrics":         metrics,
+        "limitations":     MODEL_LIMITATIONS,
     }
 
 
@@ -196,11 +239,15 @@ def accuracy_for_body(sim_elements: dict, planet_name: str) -> dict | None:
     Returns
     -------
     dict with per-metric errors and an overall accuracy score [0–100 %],
-    or None if the body is not in the reference table.
+    or None if the body is not in the reference table, or if it is not orbiting
+    the body the reference is for (planets: Sun, Moon: Earth), or is unbound.
     """
     key = planet_name.lower().strip()
     ref = REFERENCE.get(key)
-    if ref is None:
+    if ref is None or sim_elements.get("P") is None:
+        return None
+    expected = "earth" if key == "moon" else "sun"
+    if sim_elements.get("primary", expected).lower() != expected:
         return None
 
     a_err = _relative_error(sim_elements["a"], ref["a"])
@@ -229,58 +276,39 @@ def accuracy_for_body(sim_elements: dict, planet_name: str) -> dict | None:
 
 def predictive_accuracy(engine) -> dict | None:
     """
-    Gold-standard accuracy: compare simulated positions against NASA JPL
-    Horizons at the actual simulated epoch.
+    Compare simulated positions with NASA JPL Horizons at the simulated epoch.
 
     Process:
-      1. Compute target date = start_date + sim.t years.
-      2. Build a fresh REBOUND sim loading the same bodies from Horizons at
-         that target date.
-      3. Align both sims to their centre of mass, then compare XYZ positions
-         body-by-body.
-      4. Score = max(0, 1 - error_au / 0.01) * 100
-         (0 AU → 100 %;  0.01 AU ≈ 1.5 M km → 0 %)
+      1. target epoch = load epoch + sim.t Julian years (exact Julian dates).
+      2. Load the same bodies from Horizons at that epoch.
+      3. Align both sims to their centre of mass and compare XYZ positions.
+      4. Score each body on the log scale described in the module docstring.
 
-    Returns None if engine was not loaded via load_from_horizons(), or if
-    the Horizons query fails.
+    Returns None if the engine was not loaded via load_from_horizons() or no
+    time has passed (comparing the starting state with itself proves nothing).
+    If the Horizons query fails, `overall` is None and "error" says why.
     """
-    if not getattr(engine, '_horizons_bodies', None) or not getattr(engine, '_start_date', None):
+    if not getattr(engine, '_horizons_bodies', None) or getattr(engine, '_epoch_jd', None) is None:
         return None
-    if engine.sim is None or engine.sim.N < 2:
+    if engine.sim is None or engine.sim.N < 2 or engine.sim.t < 1e-9:
         return None
 
     import rebound
-    from datetime import date as _date, timedelta
+    from rebound_engine import DAYS_PER_YEAR, add_from_horizons, jd_to_iso
 
     AU_TO_KM = 149_597_870.7  # 1 AU in km
 
-    t_years  = engine.sim.t
-
-    # At t=0 we trivially match our own starting state — not a real test.
-    if t_years < 1e-9:
-        return {
-            "overall":     100.0,
-            "grade":       "A",
-            "t_years":     0.0,
-            "bodies":      [],
-            "unmatched":   [],
-            "mode":        "predictive",
-            "target_date": engine._start_date,
-            "note":        (
-                "t = 0: simulation just loaded from Horizons — "
-                "run the simulation, then re-check to see genuine predictive accuracy."
-            ),
-        }
-    start    = _date.fromisoformat(engine._start_date)
-    target   = start + timedelta(days=t_years * 365.25)
-    target_s = target.isoformat()
+    t_years   = engine.sim.t
+    target_jd = engine._epoch_jd + t_years * DAYS_PER_YEAR
+    target_s  = jd_to_iso(target_jd)
+    metrics   = conservation_metrics(engine)
 
     # Load ground-truth positions from Horizons at the target epoch
     try:
         ref_sim = rebound.Simulation()
         ref_sim.units = ('AU', 'yr', 'Msun')
         for name in engine._horizons_bodies:
-            ref_sim.add(name, date=target_s)
+            add_from_horizons(ref_sim, name, target_jd)
         ref_sim.move_to_com()
     except Exception as exc:
         return {
@@ -289,6 +317,7 @@ def predictive_accuracy(engine) -> dict | None:
             "bodies": [], "unmatched": [],
             "mode": "predictive",
             "error": f"Horizons query failed: {exc}",
+            "metrics": metrics, "limitations": MODEL_LIMITATIONS,
         }
 
     body_results = []
@@ -321,9 +350,12 @@ def predictive_accuracy(engine) -> dict | None:
 
     overall = sum(b["score"] for b in body_results) / len(body_results)
 
-    # Energy conservation — key feature of symplectic integrators
-    E_now   = engine.sim.energy()
-    e_drift = abs((E_now - engine._E0) / engine._E0) if engine._E0 != 0 else 0.0
+    worst = max(body_results, key=lambda b: b["error_km"])
+    metrics["ephemeris_position"] = _metric(
+        worst["error_km"], f"km (largest, {worst['planet']})",
+        "Agreement with NASA JPL Horizons",
+        f"Distance from the Horizons position on {target_s} UTC. Includes everything "
+        "the simplified model leaves out, not just integration error.")
 
     return {
         "overall":      round(overall, 2),
@@ -333,12 +365,13 @@ def predictive_accuracy(engine) -> dict | None:
         "unmatched":    [],
         "mode":         "predictive",
         "target_date":  target_s,
-        "energy_drift": round(e_drift, 12),
-        "note": (
-            f"Positions vs NASA JPL Horizons at {target_s}. "
-            "WHFast (symplectic): energy conserved near machine-precision; "
-            "phase error accumulates slowly over time — expected behaviour."
-        ),
+        "energy_drift": metrics["energy"]["value"],
+        "measures":     "Position error against NASA JPL Horizons on a log scale "
+                        "(1 km = 100, each factor of 10 costs 10 points).",
+        "metrics":      metrics,
+        "limitations":  MODEL_LIMITATIONS + [
+            "Horizons names such as 'Earth' refer to the planet-moon system barycentre"],
+        "note": f"Positions vs NASA JPL Horizons at {target_s} UTC.",
     }
 
 
@@ -378,12 +411,18 @@ def compute_accuracy(engine) -> dict:
         # ── 3. Physics mode ───────────────────────────────────
         report = physics_correctness(engine)
         report["note"] = (
-            "No known solar system bodies matched. "
-            "Using Kepler's 3rd law + energy conservation instead."
+            "No solar system reference applies to these bodies. Compared with the "
+            "starting orbits and checked energy conservation instead."
         )
         return report
 
     overall = sum(b["score"] for b in matched) / len(matched)
+    metrics = conservation_metrics(engine)
+    metrics["reference_elements"] = _metric(
+        round(max(max(b["a_error%"], b["e_error%"], b["P_error%"]) for b in matched), 4),
+        "% (largest difference)", "Difference from J2000 mean orbital elements",
+        "Instantaneous elements oscillate around the mean ones, and scenarios may use "
+        "circular orbits on purpose, so some difference is expected.")
 
     return {
         "overall":   round(overall, 2),
@@ -392,6 +431,11 @@ def compute_accuracy(engine) -> dict:
         "bodies":    matched,
         "unmatched": unmatched,
         "mode":      "ephemeris",
+        "energy_drift": metrics["energy"]["value"],
+        "measures":  "Similarity of orbital elements (a, e, P) to J2000 mean values. "
+                     "It does not test where the planets are.",
+        "metrics":   metrics,
+        "limitations": MODEL_LIMITATIONS,
     }
 
 
