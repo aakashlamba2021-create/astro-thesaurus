@@ -17,6 +17,7 @@ import functools
 import io
 import logging
 import math
+import threading
 import time
 import urllib.request
 
@@ -72,6 +73,9 @@ def jd_to_iso(jd: float) -> str:
 # Without a timeout a stalled connection to NASA would block forever
 rebound.horizons.urlopen = functools.partial(urllib.request.urlopen, timeout=20)
 _horizons_cache = {}
+# One download at a time: redirecting stdout affects the whole process, and two
+# overlapping ones can leave it redirected for good
+_horizons_lock = threading.Lock()
 
 
 def add_from_horizons(sim, name: str, jd: float):
@@ -85,18 +89,22 @@ def add_from_horizons(sim, name: str, jd: float):
     A body already fetched for exactly this epoch and unit system is reused.
     """
     key = (name, f"{jd:.8f}", tuple(sorted(sim.units.items())))
-    if key not in _horizons_cache:
-        try:
-            with contextlib.redirect_stdout(io.StringIO()):   # REBOUND prints progress
-                sim.add(name, date=f"JD{jd:.8f}")
-        except Exception as exc:
-            raise HorizonsError(f"NASA JPL Horizons request for {name!r} failed: {exc}") from exc
-        if len(_horizons_cache) >= 500:
-            _horizons_cache.clear()
-        p = sim.particles[-1]
-        _horizons_cache[key] = dict(m=p.m, x=p.x, y=p.y, z=p.z, vx=p.vx, vy=p.vy, vz=p.vz)
-    else:
-        sim.add(**_horizons_cache[key])
+    known = _horizons_cache.get(key)            # needs no waiting
+    if known is None:
+        with _horizons_lock:
+            known = _horizons_cache.get(key)    # perhaps downloaded while waiting
+            if known is None:
+                try:
+                    with contextlib.redirect_stdout(io.StringIO()):   # REBOUND prints progress
+                        sim.add(name, date=f"JD{jd:.8f}")
+                except Exception as exc:
+                    raise HorizonsError(f"NASA JPL Horizons request for {name!r} failed: {exc}") from exc
+                if len(_horizons_cache) >= 500:
+                    _horizons_cache.clear()
+                p = sim.particles[-1]
+                _horizons_cache[key] = dict(m=p.m, x=p.x, y=p.y, z=p.z, vx=p.vx, vy=p.vy, vz=p.vz)
+                return
+    sim.add(**known)
 
 
 def _sig(value, digits=10):

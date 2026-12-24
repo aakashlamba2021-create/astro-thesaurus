@@ -3,9 +3,14 @@ Validates the REBOUND N-body wrapper's energy conservation and orbital
 element recovery for scenarios that don't require network access.
 """
 import math
+import sys
+import threading
+import time
+import types
 
 import pytest
 
+import rebound_engine
 from rebound_engine import (
     ReboundEngine,
     binary_star_system,
@@ -161,3 +166,57 @@ def test_stepping_a_snapshot_leaves_the_burns_of_the_original():
     assert all(len(f.get("events", [])) == 1 for f in frames)
     speeds = [next(b["speed"] for b in f["bodies"] if b["name"] == "Spacecraft") for f in frames]
     assert speeds[0] == speeds[1]           # the burn happened in both
+
+
+# ── Horizons downloads from several threads ───────────────────
+
+class _SlowSimulation:
+    """Stands in for rebound.Simulation; each download prints and takes a moment."""
+    units = {"length": "au", "time": "yr", "mass": "msun"}
+    downloads, running, most = [], 0, 0
+
+    def __init__(self):
+        self.particles = []
+
+    def add(self, name=None, date=None, **state):
+        cls = _SlowSimulation
+        if name:
+            cls.running += 1
+            cls.most = max(cls.most, cls.running)
+            cls.downloads.append(name)
+            print("Searching NASA Horizons for", name)
+            time.sleep(0.05 * (1 + len(cls.downloads) % 3))
+            cls.running -= 1
+            state = dict(m=1.0, x=float(len(name)), y=0.0, z=0.0, vx=0.0, vy=0.0, vz=0.0)
+        self.particles.append(types.SimpleNamespace(**state))
+
+
+def test_overlapping_horizons_downloads(monkeypatch):
+    monkeypatch.setattr(rebound_engine, "_horizons_cache", {})
+    monkeypatch.setattr(_SlowSimulation, "downloads", [])
+    before, sims = sys.stdout, [_SlowSimulation() for _ in range(6)]
+
+    def load(sim):
+        for name in ("Sun", "Earth"):
+            rebound_engine.add_from_horizons(sim, name, 2451545.0)
+    threads = [threading.Thread(target=load, args=(s,)) for s in sims]
+    for i, t in enumerate(threads):
+        t.start()
+        time.sleep(0.01)
+    for t in threads:
+        t.join()
+    after, sys.stdout = sys.stdout, before
+    assert after is before                          # printing still works
+    assert sorted(_SlowSimulation.downloads) == ["Earth", "Sun"] and _SlowSimulation.most == 1
+    assert all([p.x for p in s.particles] == [3.0, 5.0] for s in sims)
+
+
+def test_a_failed_horizons_download_does_not_block_the_next(monkeypatch):
+    monkeypatch.setattr(rebound_engine, "_horizons_cache", {})
+    sim = _SlowSimulation()
+    with monkeypatch.context() as m:
+        m.setattr(_SlowSimulation, "add", lambda *a, **k: 1 / 0)
+        with pytest.raises(rebound_engine.HorizonsError):
+            rebound_engine.add_from_horizons(sim, "Mars", 2451545.0)
+    rebound_engine.add_from_horizons(sim, "Mars", 2451545.0)
+    assert len(sim.particles) == 1
