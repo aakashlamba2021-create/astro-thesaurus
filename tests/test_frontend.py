@@ -10,7 +10,7 @@ import subprocess
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-PAGES = ["index_rebound.html", "index_v2.html"]
+PAGES = ["index_rebound.html", "archive/index_v2.html"]
 # Created while running, or looked up defensively
 DYNAMIC = {"typing", "preset-menu"}
 
@@ -36,6 +36,11 @@ def test_every_element_the_script_uses_exists(page):
     used = set(re.findall(r"getElementById\('([^']+)'\)", script(page)))
     present = set(re.findall(r'\bid="([^"]+)"', html))
     assert used - present - DYNAMIC == set()
+
+
+def test_the_retired_page_leads_to_the_current_one():
+    html = (ROOT / "index_v2.html").read_text(encoding="utf-8")
+    assert 'http-equiv="refresh"' in html and '<a href="index_rebound.html">' in html
 
 
 def test_page_handles_every_message_the_server_sends():

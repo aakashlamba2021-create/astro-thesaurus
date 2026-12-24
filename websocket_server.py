@@ -25,7 +25,7 @@ from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
@@ -70,8 +70,15 @@ async def _run_slow(function, *args):
 
 
 @app.get("/")
+@app.get("/index_rebound.html")
 async def serve_ui():
     return FileResponse(os.path.join(_BASE, "index_rebound.html"))
+
+
+@app.get("/index_v2.html")
+async def retired_page():
+    """The older page was retired; its address leads to the current one."""
+    return RedirectResponse("/")
 
 
 def get_rag_doc_count() -> int:
