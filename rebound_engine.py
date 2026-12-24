@@ -193,7 +193,7 @@ class ReboundEngine:
         self._info_by_name = {}       # particle name -> display info
         self._pending_burns = []      # impulsive manoeuvres still to be applied
         self._events = []             # things to report with the next frame
-        self._L0 = 0.0
+        self._L0 = (0.0, 0.0, 0.0)    # total angular momentum at t = 0, plus that of burns
         self.collisions = 0
     
     def snapshot(self):
@@ -271,7 +271,7 @@ class ReboundEngine:
 
     def _record_reference(self):
         self._E0 = self.sim.energy()
-        self._L0 = self._angular_momentum()
+        self._L0 = tuple(self.sim.angular_momentum())
         self._specific0 = self._specific_invariants()
         self._prev_N = self.sim.N
         self._initial_elements = self.get_orbital_elements()
@@ -341,16 +341,17 @@ class ReboundEngine:
 
     def angular_momentum_drift(self):
         """|L - L0| / |L0|, or None if the system has no net angular momentum."""
-        if self.sim is None or not math.isfinite(self._L0):
+        start = math.sqrt(sum(c * c for c in self._L0))
+        if self.sim is None or not math.isfinite(start):
             return None
         if self._specific0:
             return self._specific_drift(1)
         reach = max((math.sqrt(p.x**2 + p.y**2 + p.z**2) *
                      math.sqrt(p.vx**2 + p.vy**2 + p.vz**2) * p.m
                      for p in self.sim.particles), default=0.0)
-        if self._L0 <= 1e-9 * reach or self._L0 == 0:
+        if start <= 1e-9 * reach or start == 0:
             return None
-        return abs(self._angular_momentum() - self._L0) / self._L0
+        return abs(self._angular_momentum() - start) / start
 
     def _integrate_to(self, target, budget=MAX_STEP_SECONDS):
         """Integrate with a wall-clock limit (IAS15 can grind to a halt)."""
@@ -383,16 +384,25 @@ class ReboundEngine:
             return
         craft = self.sim.particles[names.index(burn["body"])]
         target = self.sim.particles[names.index(burn["match"])]
-        before = self.sim.energy()
+        before, momentum = self.sim.energy(), self.sim.angular_momentum()
+        specific = self._specific_invariants()
         dv = math.sqrt((target.vx - craft.vx)**2 + (target.vy - craft.vy)**2 +
                        (target.vz - craft.vz)**2)
         miss = math.sqrt((target.x - craft.x)**2 + (target.y - craft.y)**2 +
                          (target.z - craft.z)**2)
         craft.vx, craft.vy, craft.vz = target.vx, target.vy, target.vz
-        # A burn adds energy on purpose; move the reference so drift stays meaningful
+        # A burn changes energy and momentum on purpose. Shift the references by
+        # exactly that change, so drift from before the burn is still reported
         self._E0 += self.sim.energy() - before
-        self._L0 = self._angular_momentum()
-        self._specific0 = self._specific_invariants()
+        self._L0 = tuple(ref + new - old for ref, new, old in
+                         zip(self._L0, self.sim.angular_momentum(), momentum))
+        after = self._specific_invariants()
+        if self._specific0 and specific and after:
+            self._specific0 = {
+                name: (ref[0] + after[name][0] - specific[name][0],
+                       ref[1] + after[name][1] - specific[name][1], after[name][2])
+                if name in after and name in specific and after[name] != specific[name] else ref
+                for name, ref in self._specific0.items()}
         self._events.append({
             "type": "burn", "body": burn["body"], "t": round(self.sim.t, 6),
             "delta_v": round(dv, 6), "miss_distance": miss,
