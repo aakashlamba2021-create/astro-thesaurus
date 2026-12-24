@@ -58,6 +58,39 @@ _lock = threading.Lock()
 _collection = None
 
 
+def _embedding_function():
+    """
+    ChromaDB's own default embedding, with the model kept in memory. The default
+    loads the model from disk again for every single search.
+    """
+    from chromadb import EmbeddingFunction
+    from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
+
+    # ChromaDB ignores subclasses of its default, and accepts this one by its name
+    class KeptInMemory(EmbeddingFunction):
+        def __init__(self):
+            self._embed = ONNXMiniLM_L6_V2()
+            self._loading = threading.Lock()
+
+        def __call__(self, input):
+            with self._loading:             # searches run in several threads
+                if "model" not in vars(self._embed):
+                    return self._embed(input)
+            return self._embed(input)
+
+        @staticmethod
+        def name():
+            return "default"
+
+        def get_config(self):
+            return {}
+
+        @staticmethod
+        def build_from_config(config):
+            return KeptInMemory()
+    return KeptInMemory()
+
+
 def get_collection():
     """Open the ChromaDB collection (once). Raises RagUnavailable."""
     global _collection
@@ -70,7 +103,7 @@ def get_collection():
         try:
             import chromadb
             client = chromadb.PersistentClient(path=config.CHROMA_PATH)
-            _collection = client.get_collection(config.COLLECTION)
+            _collection = client.get_collection(config.COLLECTION, embedding_function=_embedding_function())
         except ImportError:
             raise RagUnavailable("The chromadb package is not installed. "
                                  "Run: pip install -r requirements.txt") from None

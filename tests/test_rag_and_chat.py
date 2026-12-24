@@ -216,3 +216,90 @@ def test_the_query_script_fails_without_a_database(tmp_path):
     done = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, encoding="utf-8",
                           env={**os.environ, "ASTRO_CHROMA_PATH": str(tmp_path / "none"), "PYTHONUTF8": "1"})
     assert done.returncode == 1 and "has not been built" in done.stdout
+
+
+# ── SPEED ─────────────────────────────────────────────────────
+
+def test_the_embedding_model_is_loaded_once(tmp_path, monkeypatch):
+    import threading
+
+    import chromadb
+    import numpy as np
+    from chromadb.utils.embedding_functions import onnx_mini_lm_l6_v2 as onnx
+
+    loads, overlap = [], []
+
+    def embed(self, input):
+        if "model" not in vars(self):
+            loads.append(1)
+            overlap.append(threading.active_count())
+            self.__dict__["model"] = "loaded"
+        return [np.array([float(len(text)), 1.0, 0.0], dtype=np.float32) for text in input]
+    monkeypatch.setattr(onnx.ONNXMiniLM_L6_V2, "__call__", embed)
+    monkeypatch.setattr(config, "CHROMA_PATH", str(tmp_path))
+    # As rebuild_balanced.py does it: with ChromaDB's default embedding
+    chromadb.PersistentClient(path=str(tmp_path)).create_collection(config.COLLECTION).add(
+        ids=["a", "b"], documents=["orbit", "a much longer text"], metadatas=[{"type": "concept"}] * 2)
+    loads.clear()
+    threads = [threading.Thread(target=query_rag._search, args=("orbit", 1)) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert query_rag._search("orbit", 1)[0]["id"] == "a"
+    assert len(loads) == 1
+
+
+def _count_connections(monkeypatch, refused=True):
+    import requests
+    import urllib3
+    calls = []
+
+    def post(url, **_):
+        calls.append(url)
+        if not refused:
+            raise requests.exceptions.ConnectionError("Connection aborted.")
+        reason = urllib3.exceptions.NewConnectionError(None, "refused")
+        raise requests.exceptions.ConnectionError(urllib3.exceptions.MaxRetryError(None, url, reason))
+    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setattr(config, "OLLAMA_BASE", "http://ollama.test")
+    monkeypatch.setattr(ollama_client, "_off_until", {}, raising=False)
+    return calls
+
+
+def _fails_as_unavailable():
+    with pytest.raises(OllamaError) as err:
+        ollama_client.generate("hi")
+    assert err.value.kind == "unavailable" and "not running" in str(err.value)
+
+
+def test_ollama_being_off_is_remembered_for_a_moment(monkeypatch):
+    calls = _count_connections(monkeypatch)
+    for _ in range(3):
+        _fails_as_unavailable()
+    assert len(calls) == 1
+    now = ollama_client.time.monotonic()
+    monkeypatch.setattr(ollama_client.time, "monotonic", lambda: now + 60)
+    _fails_as_unavailable()
+    assert len(calls) == 2
+
+
+def test_a_health_check_notices_that_ollama_is_back(monkeypatch):
+    import requests
+    calls = _count_connections(monkeypatch)
+    _fails_as_unavailable()
+
+    class Tags:
+        def json(self):
+            return {"models": [{"name": config.MODEL}]}
+    monkeypatch.setattr(requests, "get", lambda *a, **k: Tags())
+    assert ollama_client.status()["running"]
+    _fails_as_unavailable()
+    assert len(calls) == 2
+
+
+def test_a_broken_connection_does_not_count_as_off(monkeypatch):
+    calls = _count_connections(monkeypatch, refused=False)
+    _fails_as_unavailable()
+    _fails_as_unavailable()
+    assert len(calls) == 2
