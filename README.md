@@ -11,7 +11,7 @@ Real-time N-body physics simulations + intelligent Q&A system for orbital mechan
 - 🤖 **RAG-powered chatbot** - 1,236 documents, local LLM, numbered sources for every answer
 - 🎬 **Live simulations** - REBOUND N-body engine, 30 FPS
 - 🎨 **Advanced visualization** - Orbit trails, velocity coloring, steady auto-scaling, 3D view of real x, y, z positions
-- 🌍 **Real NASA data** - JPL Horizons + exoplanet archive
+- 🌍 **Real NASA data** - JPL Horizons + exoplanet archive; minimum and estimated planet masses are marked
 - 📅 **Positions for a date** - The planets on any date from 1600 to 2500, with steps by day, month or year
 - 📈 **Charts and export** - Orbital elements and numerical errors over time; CSV and JSON files
 - ✚ **Custom systems** - Your own bodies, with inclined and eccentric orbits

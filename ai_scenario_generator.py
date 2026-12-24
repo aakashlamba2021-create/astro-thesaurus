@@ -293,6 +293,14 @@ _PLANET_COLORS = ["#4fffb0", "#ff6b35", "#44aaff", "#e8cda0", "#bf7fff", "#c88b3
                   "#7de8e8", "#ff8fc7"]
 
 
+_MASS_NOTICES = {
+    "minimum": "Minimum masses, the true masses may be larger",
+    "upper limit": "Upper limits used as masses, the true masses may be smaller",
+    "from radius": "Masses estimated from the radius, not measured",
+    "unknown": "Not known whether these are measured or minimum masses",
+}
+
+
 def exoplanet_system(rows):
     """Scenario for one host star from NASA Exoplanet Archive rows, or None."""
     host = rows[0]["hostname"]
@@ -323,6 +331,10 @@ def exoplanet_system(rows):
         notes.append("Circular orbits assumed where no eccentricity is listed: " + ", ".join(no_ecc))
     if no_mass:
         notes.append("Treated as massless because no mass is listed: " + ", ".join(no_mass))
+    for kind, text in _MASS_NOTICES.items():
+        names = [r["pl_name"] for r in usable if catalog.exoplanet_mass_type(r) == kind]
+        if names:
+            notes.append(f"{text}: {', '.join(names)}")
     return scenario
 
 

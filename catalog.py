@@ -48,6 +48,29 @@ def exoplanets():
         return list(csv.DictReader(line for line in f if not line.startswith("#")))
 
 
+# What the archive's mass column holds for a planet, in words. Plain measured masses need none
+MASS_NOTES = {
+    "minimum": "minimum value, the true mass may be larger",
+    "upper limit": "upper limit, the true mass may be smaller",
+    "from radius": "estimated from the planet's radius, not measured",
+    "unknown": "it is not known whether this is a measured or a minimum mass",
+}
+
+
+@functools.lru_cache(maxsize=1)
+def _mass_types():
+    path = os.path.join(config.DATASETS, "exoplanet_mass_types.csv")
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return {row["pl_name"]: row["mass_type"] for row in csv.DictReader(f)}
+
+
+def exoplanet_mass_type(row):
+    """"mass", a key of MASS_NOTES, or None when no mass is listed."""
+    return _mass_types().get(row["pl_name"], "unknown") if number(row, "pl_bmassj") else None
+
+
 @functools.lru_cache(maxsize=1)
 def _exoplanet_index():
     planets, hosts = {}, {}
@@ -109,11 +132,12 @@ def _fmt(value, unit=""):
 
 
 def describe_exoplanet(row):
+    note = MASS_NOTES.get(exoplanet_mass_type(row))
     return (f"EXOPLANET: {row['pl_name']}\nHost star: {row['hostname']} "
             f"(mass {_fmt(row.get('st_mass'), ' solar masses')})\n"
             f"Semi-major axis: {_fmt(row.get('pl_orbsmax'), ' AU')}\n"
             f"Eccentricity: {_fmt(row.get('pl_orbeccen'))}\n"
-            f"Mass: {_fmt(row.get('pl_bmassj'), ' Jupiter masses')}\n"
+            f"Mass: {_fmt(row.get('pl_bmassj'), ' Jupiter masses')}{f' ({note})' if note else ''}\n"
             f"Radius: {_fmt(row.get('pl_rade'), ' Earth radii')}")
 
 

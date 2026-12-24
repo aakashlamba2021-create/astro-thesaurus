@@ -663,6 +663,7 @@ collection without a full rebuild. `python add_concept.py id "text"` adds a note
 | File | Format | Contents |
 |------|--------|----------|
 | `datasets/exoplanets.csv` | NASA CSV | 6,107 confirmed exoplanets (pl_name, pl_orbsmax, pl_orbeccen, pl_bmassj, hostname) |
+| `datasets/exoplanet_mass_types.csv` | CSV | For each listed mass: measured, minimum (M sin i), upper limit, estimated from the radius, or unknown because the archive has since changed the value. Made by `datasets/download_mass_types.py` |
 | `datasets/asteroids.json` | JSON object | 1,000 asteroids from the JPL Small-Body Database, as `fields` and rows in `data` |
 | `datasets/trojan.json` | JSON object | 1,000 Jupiter Trojans, same source and layout |
 | `datasets/comet.json` | JSON object | 500 comets, same source and layout |

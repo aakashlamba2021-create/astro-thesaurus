@@ -7,6 +7,9 @@
   be written in the request.
 - Charts of orbital elements and numerical errors over time.
 - Export as CSV and JSON.
+- Exoplanet masses that are minimum values, upper limits or estimates from the radius are named as such, in the
+  simulation notes and in chat. The values used are unchanged. Run `python rebuild_balanced.py` once so that a
+  database built earlier has these notes too.
 - Editor for custom systems, including inclination and the other orbit angles.
 - `date` and `paused` for the `start` message, `sample` in frames, `?date=` for `/api/horizons`.
 
