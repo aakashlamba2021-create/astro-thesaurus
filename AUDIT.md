@@ -1,5 +1,7 @@
 # Astro Thesaurus v2.1: audit and changes
 
+This is the record of the v2.1 review. Several open points below are settled in v2.2; see [CHANGELOG.md](CHANGELOG.md).
+
 Date: 2026-12-24. Compared with the original v2.0 snapshot, kept unmodified on the `main` branch.
 All work is on `improve/v2.1-audit`. Architecture and interfaces: [TECHNICAL_DOCUMENT.md](TECHNICAL_DOCUMENT.md).
 Test method and results: [VALIDATION.md](VALIDATION.md).

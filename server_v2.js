@@ -45,7 +45,7 @@ server.on('error', function (err) {
 server.listen(PORT, HOST, function () {
   console.log('');
   console.log('  ╔══════════════════════════════════════╗');
-  console.log('  ║   ASTRO THESAURUS v2.1               ║');
+  console.log('  ║   ASTRO THESAURUS v2.2               ║');
   console.log('  ╚══════════════════════════════════════╝');
   console.log('     Frontend: http://localhost:' + server.address().port);
   console.log('     API:      http://localhost:8000');
