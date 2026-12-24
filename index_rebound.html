@@ -1,0 +1,2663 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ASTRO THESAURUS — REBOUND Engine</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800;900&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+
+    /* ══════════════════════════════════════
+       DESIGN TOKENS
+       One confident accent (cyan) + a gold
+       counterpart for the analytic/plot view,
+       green for live status, red for danger.
+       Surfaces step from bg → surface → raised,
+       borders are quiet hairlines, glow is used
+       sparingly as an accent rather than everywhere.
+    ══════════════════════════════════════ */
+    :root {
+      --bg: #05070d;
+      --surface: #0a0e18;
+      --surface-2: #0d1220;
+      --raised: #131a2c;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --border-accent: rgba(45, 212, 219, 0.28);
+
+      --accent: #2dd4db;
+      --accent-soft: rgba(45, 212, 219, 0.12);
+      --accent-2: #7c8fff;
+      --gold: #f5b642;
+      --gold-soft: rgba(245, 182, 66, 0.12);
+      --green: #3ddc8a;
+      --red: #ff6470;
+      --red-soft: rgba(255, 100, 112, 0.12);
+
+      --text: #eef2fb;
+      --text-dim: #9aa4bd;
+      --text-faint: #626c85;
+      --bright: #ffffff;
+
+      /* legacy aliases kept so nothing downstream breaks */
+      --void: var(--bg);
+      --panel: var(--surface);
+      --panel2: var(--surface-2);
+      --border-teal: var(--border-accent);
+      --pulse: var(--accent);
+      --teal: var(--accent);
+      --nova: var(--red);
+      --dim: var(--text-dim);
+      --hl-bg: var(--surface-2);
+      --hl-border: var(--accent);
+
+      --r-sm: 6px;
+      --r-md: 10px;
+      --r-lg: 16px;
+    }
+
+    *,
+    *::before,
+    *::after {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Space Grotesk', sans-serif;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #stars {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.015) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.015) 1px, transparent 1px);
+      background-size: 48px 48px;
+    }
+
+    /* ══════════════════════════════════════
+   LAYOUT: header ribbon + 2 columns
+   Left col = simulation canvas (fills all)
+   Right col = chat sidebar (full height)
+══════════════════════════════════════ */
+    .app {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      grid-template-rows: 64px 1fr;
+      grid-template-columns: 1fr 400px;
+      height: 100vh;
+    }
+
+    /* ══════ HEADER RIBBON ══════ */
+    header {
+      grid-column: 1 / 2;
+      /* only spans sim column */
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 0 20px;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      position: relative;
+      z-index: 50;
+    }
+
+    header::after {
+      content: '';
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--accent) 40%, var(--accent-2) 70%, transparent);
+      opacity: 0.35;
+    }
+
+    /* Logo */
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      flex-shrink: 0;
+    }
+
+    .logo-ring {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid var(--border-accent);
+      background: var(--accent-soft);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      color: var(--accent);
+      box-shadow: 0 0 0 1px rgba(45, 212, 219, 0.06), 0 0 16px rgba(45, 212, 219, .18);
+      animation: gp 3.5s ease-in-out infinite;
+    }
+
+    @keyframes gp {
+
+      0%,
+      100% {
+        box-shadow: 0 0 0 1px rgba(45, 212, 219, 0.06), 0 0 12px rgba(45, 212, 219, .16);
+      }
+
+      50% {
+        box-shadow: 0 0 0 1px rgba(45, 212, 219, 0.1), 0 0 22px rgba(45, 212, 219, .32);
+      }
+    }
+
+    .logo-name {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 2px;
+      color: var(--bright);
+    }
+
+    .logo-sub {
+      font-size: 9.5px;
+      letter-spacing: 1px;
+      color: var(--text-faint);
+      font-weight: 500;
+      margin-top: 1px;
+    }
+
+    /* Centre search — Quick Simulate */
+    .sim-bar {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      position: relative;
+      max-width: 640px;
+    }
+
+    .sim-bar-tag {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 8.5px;
+      letter-spacing: 1.5px;
+      color: var(--accent);
+      text-transform: uppercase;
+      white-space: nowrap;
+      padding: 5px 10px;
+      border: 1px solid var(--border-accent);
+      border-radius: var(--r-sm);
+      background: var(--accent-soft);
+    }
+
+    .sim-bar-wrap {
+      flex: 1;
+      position: relative;
+    }
+
+    #sim-input {
+      width: 100%;
+      padding: 10px 46px 10px 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      color: var(--bright);
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 13px;
+      outline: none;
+      transition: border-color .2s, box-shadow .2s;
+    }
+
+    #sim-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    #sim-input::placeholder {
+      color: var(--text-faint);
+      font-size: 12.5px;
+    }
+
+    #sim-go {
+      position: absolute;
+      right: 5px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 32px;
+      height: 32px;
+      background: var(--accent);
+      border: none;
+      border-radius: var(--r-sm);
+      color: #04202a;
+      font-size: 13px;
+      font-weight: 900;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all .18s;
+    }
+
+    #sim-go:hover {
+      filter: brightness(1.1);
+      box-shadow: 0 2px 14px rgba(45, 212, 219, .35);
+    }
+
+    #sim-go:disabled {
+      opacity: .35;
+      cursor: not-allowed;
+      transform: translateY(-50%);
+    }
+
+    /* Header stats (right of header) */
+    .hstats {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .hs {
+      padding: 5px 11px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      background: var(--surface);
+      text-align: center;
+    }
+
+    .hs-l {
+      display: block;
+      font-size: 8px;
+      letter-spacing: 1.5px;
+      color: var(--text-faint);
+      text-transform: uppercase;
+    }
+
+    .hs-v {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 12px;
+      color: var(--text);
+      font-weight: 700;
+    }
+
+    .pill {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 12px;
+      border: 1px solid rgba(61, 220, 138, .25);
+      border-radius: 20px;
+      background: rgba(61, 220, 138, .08);
+    }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 7px var(--green);
+      animation: bl 2s ease-in-out infinite;
+    }
+
+    @keyframes bl {
+
+      0%,
+      100% {
+        opacity: 1;
+      }
+
+      50% {
+        opacity: .2;
+      }
+    }
+
+    .pill-t {
+      font-size: 9px;
+      letter-spacing: 1px;
+      color: var(--green);
+      text-transform: uppercase;
+      font-weight: 600;
+    }
+
+    /* ══════ SECTION HEADER ══════ */
+    .sec-hdr {
+      display: flex;
+      align-items: center;
+      gap: 0;
+      height: 42px;
+      flex-shrink: 0;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+      padding: 0 16px;
+      position: relative;
+    }
+
+    .sec-hdr::after {
+      display: none;
+    }
+
+    .sec-hdr-title {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: var(--accent);
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .sec-hdr-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 7px var(--accent);
+      animation: bl 2s infinite;
+    }
+
+    .sec-hdr-sp {
+      flex: 1;
+    }
+
+    .sec-hdr-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      letter-spacing: 0.5px;
+      color: var(--accent);
+      padding: 4px 10px;
+      border: 1px solid var(--border-accent);
+      border-radius: 20px;
+      background: var(--accent-soft);
+    }
+
+    /* Gold variant for Orbital Plot */
+    .sec-hdr.gold .sec-hdr-title {
+      color: var(--gold);
+    }
+
+    .sec-hdr.gold .sec-hdr-dot {
+      background: var(--gold);
+      box-shadow: 0 0 7px var(--gold);
+    }
+
+    /* ══════ CENTER (simulation) ══════ */
+    #center {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      overflow: hidden;
+      /* no border-right — chat is adjacent */
+    }
+
+    /* Sim options bar (just below header, above canvas) */
+    #sim-opts {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 16px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      padding: 7px 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      background: var(--raised);
+      color: var(--text-dim);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      cursor: pointer;
+      transition: all .15s;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+    }
+
+    .btn:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .btn.on {
+      background: var(--accent-soft);
+      border-color: var(--border-accent);
+      color: var(--accent);
+    }
+
+    .btn.red {
+      border-color: rgba(255, 100, 112, .3);
+      color: var(--red);
+    }
+
+    .btn.red:hover {
+      background: var(--red-soft);
+      border-color: rgba(255, 100, 112, .5);
+    }
+
+    .opts-sep {
+      width: 1px;
+      height: 22px;
+      background: var(--border);
+      margin: 0 4px;
+      flex-shrink: 0;
+    }
+
+    .sl-inline {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sl-lbl-s {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      color: var(--text-dim);
+      letter-spacing: 0.5px;
+      white-space: nowrap;
+    }
+
+    .sl-val {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      color: var(--accent);
+      min-width: 26px;
+      font-weight: 600;
+    }
+
+    input[type=range] {
+      width: 70px;
+      accent-color: var(--accent);
+      height: 3px;
+      cursor: pointer;
+    }
+
+    /* Status bar — always fully visible */
+    #status-bar {
+      padding: 7px 16px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      letter-spacing: 0.2px;
+      color: var(--text-dim);
+      /* high contrast, no focus needed */
+      border-bottom: 1px solid var(--border);
+      min-height: 32px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface);
+      flex-shrink: 0;
+      z-index: 10;
+    }
+
+    #status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--dim);
+      flex-shrink: 0;
+    }
+
+    #status-dot.ok {
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+    }
+
+    #status-dot.err {
+      background: var(--nova);
+      box-shadow: 0 0 8px var(--nova);
+    }
+
+    #status-dot.spin {
+      background: var(--gold);
+      animation: bl .6s infinite;
+    }
+
+    /* VIEW TABS inside section header */
+    .vtab-group {
+      display: flex;
+      align-items: stretch;
+      height: 100%;
+      gap: 0;
+    }
+
+    .vtab {
+      padding: 0 18px;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 9.5px;
+      font-weight: 600;
+      letter-spacing: 1px;
+      border: none;
+      border-right: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-dim);
+      cursor: pointer;
+      transition: all .2s;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      position: relative;
+    }
+
+    .vtab::after {
+      content: '';
+      position: absolute;
+      bottom: -1px;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: transparent;
+      transition: background .2s;
+    }
+
+    .vtab.active {
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .vtab.active::after {
+      background: var(--accent);
+    }
+
+    .vtab.gold-tab.active {
+      color: var(--gold);
+      background: var(--gold-soft);
+    }
+
+    .vtab.gold-tab.active::after {
+      background: var(--gold);
+    }
+
+    .vtab:hover:not(.active) {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    #canvas-wrap {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+
+    #sim-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    .cv-corner {
+      position: absolute;
+      pointer-events: none;
+      width: 14px;
+      height: 14px;
+    }
+
+    .cv-corner.tl {
+      top: 10px;
+      left: 10px;
+      border-top: 1px solid var(--border-strong);
+      border-left: 1px solid var(--border-strong);
+    }
+
+    .cv-corner.tr {
+      top: 10px;
+      right: 10px;
+      border-top: 1px solid var(--border-strong);
+      border-right: 1px solid var(--border-strong);
+    }
+
+    .cv-corner.bl {
+      bottom: 10px;
+      left: 10px;
+      border-bottom: 1px solid var(--border-strong);
+      border-left: 1px solid var(--border-strong);
+    }
+
+    .cv-corner.br {
+      bottom: 10px;
+      right: 10px;
+      border-bottom: 1px solid var(--border-strong);
+      border-right: 1px solid var(--border-strong);
+    }
+
+    .cv-hud {
+      position: absolute;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      letter-spacing: 0.5px;
+      color: var(--text-faint);
+      text-transform: uppercase;
+      line-height: 1.9;
+      pointer-events: none;
+    }
+
+    #hud-tl {
+      top: 14px;
+      left: 14px;
+    }
+
+    #hud-tr {
+      top: 14px;
+      right: 14px;
+      text-align: right;
+    }
+
+    #hud-bl {
+      bottom: 14px;
+      left: 14px;
+    }
+
+    #watermark {
+      position: absolute;
+      bottom: 44px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-family: 'Orbitron', sans-serif;
+      font-size: 28px;
+      font-weight: 900;
+      color: rgba(255, 255, 255, 0.018);
+      letter-spacing: 8px;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
+    #empty-state {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .es-title {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      margin-bottom: 14px;
+      color: var(--text);
+      text-shadow: 0 0 30px rgba(45, 212, 219, 0.25);
+    }
+
+    .es-txt {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 12.5px;
+      letter-spacing: 0.3px;
+      color: var(--text-dim);
+      line-height: 1.9;
+    }
+
+    .es-divider {
+      width: 44px;
+      height: 2px;
+      margin: 16px auto;
+      border-radius: 2px;
+      background: var(--accent);
+      opacity: 0.5;
+    }
+
+    #plot-wrap {
+      flex: 1;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      padding: 14px;
+    }
+
+    #plot-img {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: var(--r-md);
+      border: 1px solid var(--border);
+      box-shadow: 0 8px 40px rgba(0, 0, 0, .4);
+      display: none;
+    }
+
+    #plot-empty {
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .pe-title {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      margin-bottom: 14px;
+      color: var(--text);
+      text-shadow: 0 0 30px rgba(245, 182, 66, 0.25);
+    }
+
+    .pe-divider {
+      width: 44px;
+      height: 2px;
+      margin: 16px auto;
+      border-radius: 2px;
+      background: var(--gold);
+      opacity: 0.5;
+    }
+
+    .pe-txt {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 12.5px;
+      letter-spacing: 0.3px;
+      color: var(--text-dim);
+      line-height: 1.9;
+    }
+
+    /* ══════ RIGHT PANEL — full height, spans both rows ══════ */
+    #right {
+      grid-row: 1 / -1;
+      /* span header row AND content row */
+      grid-column: 2 / 3;
+      background: var(--surface-2);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+
+    #right::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background: radial-gradient(ellipse at 50% 0%, rgba(45, 212, 219, 0.05) 0%, transparent 55%);
+    }
+
+    #right>* {
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Chat messages */
+    #chat-msgs {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      scroll-behavior: smooth;
+    }
+
+    #chat-msgs::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    #chat-msgs::-webkit-scrollbar-thumb {
+      background: var(--border-strong);
+      border-radius: 4px;
+    }
+
+    .welcome {
+      padding: 16px;
+      border-radius: var(--r-md);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .welcome::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      opacity: 0.7;
+    }
+
+    .wc-title {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+
+    .wc-body {
+      font-size: 12.5px;
+      color: var(--text-dim);
+      line-height: 1.75;
+    }
+
+    .wc-exs {
+      margin-top: 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .wce {
+      padding: 8px 11px;
+      font-size: 11.5px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      color: var(--text-dim);
+      cursor: pointer;
+      transition: all .15s;
+      background: var(--raised);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .wce:hover {
+      border-color: var(--border-accent);
+      color: var(--accent);
+      background: var(--accent-soft);
+      transform: translateX(2px);
+    }
+
+    /* Messages */
+    .msg {
+      animation: mi .22s ease;
+    }
+
+    @keyframes mi {
+      from {
+        opacity: 0;
+        transform: translateY(5px);
+      }
+
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    .msg-u {
+      align-self: flex-end;
+      max-width: 90%;
+      padding: 10px 14px;
+      font-size: 13px;
+      line-height: 1.6;
+      background: var(--accent-2);
+      background: rgba(124, 143, 255, .14);
+      border: 1px solid rgba(124, 143, 255, .3);
+      border-radius: 12px 12px 3px 12px;
+      color: var(--bright);
+    }
+
+    .msg-a {
+      width: 100%;
+      padding: 14px 15px;
+      font-size: 13px;
+      line-height: 1.75;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 3px 12px 12px 12px;
+      color: var(--text);
+      position: relative;
+    }
+
+    .msg-a-tag {
+      position: absolute;
+      top: -9px;
+      left: 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 8.5px;
+      letter-spacing: 1px;
+      color: var(--accent);
+      background: var(--surface-2);
+      padding: 2px 7px;
+      border: 1px solid var(--border-accent);
+      border-radius: 4px;
+    }
+
+    .msg-sys {
+      align-self: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      letter-spacing: 1px;
+      color: var(--text-dim);
+      padding: 3px 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--raised);
+      text-transform: uppercase;
+    }
+
+    .msg-err {
+      padding: 10px 14px;
+      font-size: 12px;
+      background: var(--red-soft);
+      border: 1px solid rgba(255, 100, 112, .3);
+      border-radius: var(--r-sm);
+      color: var(--red);
+    }
+
+    .chat-plot {
+      width: 100%;
+      border-radius: var(--r-sm);
+      border: 1px solid var(--border);
+      display: block;
+      margin-top: 8px;
+      cursor: pointer;
+    }
+
+    .dtable {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+      font-size: 11px;
+    }
+
+    .dtable td {
+      padding: 4px 6px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .dtable td:first-child {
+      color: var(--text-dim);
+    }
+
+    .dtable td:last-child {
+      color: var(--accent);
+      text-align: right;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .typing {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+      padding: 14px 15px;
+    }
+
+    .typing span {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--accent);
+      animation: td 1.2s ease-in-out infinite;
+      opacity: 0.4;
+    }
+
+    .typing span:nth-child(2) {
+      animation-delay: .2s;
+    }
+
+    .typing span:nth-child(3) {
+      animation-delay: .4s;
+    }
+
+    @keyframes td {
+
+      0%,
+      60%,
+      100% {
+        transform: translateY(0);
+        opacity: .3;
+      }
+
+      30% {
+        transform: translateY(-5px);
+        opacity: 1;
+      }
+    }
+
+    /* Replay button */
+    .btn-replay {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 9px;
+      padding: 6px 11px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      letter-spacing: 0.5px;
+      background: var(--gold-soft);
+      border: 1px solid rgba(245, 182, 66, 0.3);
+      border-radius: var(--r-sm);
+      color: var(--gold);
+      cursor: pointer;
+      transition: all .15s;
+    }
+
+    .btn-replay:hover {
+      background: rgba(245, 182, 66, 0.2);
+    }
+
+    .btn-replay-icon {
+      font-size: 10px;
+    }
+
+    /* Input area */
+    #input-area {
+      padding: 12px 14px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-2);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    /* API status row — high visibility, above input */
+    .api-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      background: var(--surface);
+    }
+
+    .api-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .api-dot.on {
+      background: var(--green);
+      box-shadow: 0 0 7px var(--green);
+    }
+
+    .api-dot.off {
+      background: var(--red);
+      box-shadow: 0 0 5px var(--red);
+    }
+
+    .api-dot.wait {
+      background: var(--gold);
+      animation: bl 1s infinite;
+    }
+
+    .api-lbl {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 0.3px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+    }
+
+    .inp-row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+
+    #chat-in {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      color: var(--bright);
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 13px;
+      padding: 10px 12px;
+      resize: none;
+      min-height: 42px;
+      max-height: 90px;
+      outline: none;
+      transition: border-color .2s;
+      line-height: 1.5;
+    }
+
+    #chat-in:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    #chat-in::placeholder {
+      color: var(--text-faint);
+      font-size: 12px;
+    }
+
+    #send {
+      width: 42px;
+      height: 42px;
+      flex-shrink: 0;
+      background: var(--accent);
+      border: none;
+      border-radius: var(--r-sm);
+      color: #04202a;
+      font-size: 15px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all .18s;
+      font-weight: 900;
+    }
+
+    #send:hover {
+      filter: brightness(1.1);
+      box-shadow: 0 2px 16px rgba(45, 212, 219, .3);
+    }
+
+    #send:disabled {
+      opacity: .4;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    /* ====== SCREENSHOT + NASA BUTTONS ====== */
+    .btn-screenshot {
+      padding: 6px 12px;
+      background: var(--accent-soft);
+      border: 1px solid var(--border-accent);
+      border-radius: var(--r-sm);
+      color: var(--accent);
+      font-size: 10.5px;
+      font-family: 'JetBrains Mono', monospace;
+      letter-spacing: 0.3px;
+      cursor: pointer;
+      transition: all .15s;
+      white-space: nowrap;
+    }
+
+    .btn-screenshot:hover {
+      background: rgba(45, 212, 219, 0.2);
+    }
+
+    .btn-nasa {
+      padding: 6px 12px;
+      background: rgba(124, 143, 255, 0.1);
+      border: 1px solid rgba(124, 143, 255, 0.3);
+      border-radius: var(--r-sm);
+      color: var(--accent-2);
+      font-size: 10.5px;
+      font-family: 'JetBrains Mono', monospace;
+      letter-spacing: 0.3px;
+      cursor: pointer;
+      transition: all .15s;
+      white-space: nowrap;
+    }
+
+    .btn-nasa:hover {
+      background: rgba(124, 143, 255, 0.2);
+    }
+
+    .btn-nasa:disabled {
+      opacity: .4;
+      cursor: not-allowed;
+    }
+
+    /* ====== COLLISION FLASH ====== */
+    #collision-flash {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      background: radial-gradient(ellipse at center,
+          rgba(255, 200, 50, 0.45) 0%, rgba(255, 100, 20, 0.2) 40%, transparent 70%);
+      transition: opacity 0.05s ease-in;
+      z-index: 5;
+    }
+
+    #collision-flash.flash {
+      opacity: 1;
+    }
+
+    /* ====== RECORD BUTTON ====== */
+    .btn-record {
+      padding: 6px 12px;
+      background: var(--red-soft);
+      border: 1px solid rgba(255, 100, 112, 0.3);
+      border-radius: var(--r-sm);
+      color: var(--red);
+      font-size: 10.5px;
+      font-family: 'JetBrains Mono', monospace;
+      letter-spacing: 0.3px;
+      cursor: pointer;
+      transition: all .15s;
+      white-space: nowrap;
+    }
+
+    .btn-record:hover {
+      background: rgba(255, 100, 112, 0.2);
+    }
+
+    .btn-record.recording {
+      background: rgba(255, 100, 112, 0.25);
+      border-color: rgba(255, 100, 112, 0.7);
+      animation: recpulse 1s ease-in-out infinite;
+    }
+
+    @keyframes recpulse {
+
+      0%,
+      100% {
+        box-shadow: 0 0 6px rgba(255, 100, 112, 0.4);
+      }
+
+      50% {
+        box-shadow: 0 0 16px rgba(255, 100, 112, 0.8);
+      }
+    }
+
+    #rec-badge {
+      display: none;
+      position: absolute;
+      top: 10px;
+      right: 14px;
+      z-index: 20;
+      padding: 4px 10px;
+      background: rgba(255, 60, 74, 0.9);
+      border: 1px solid rgba(255, 120, 130, 0.6);
+      border-radius: var(--r-sm);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      color: #fff;
+      letter-spacing: 1.5px;
+      animation: recpulse 1s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    #rec-badge.active {
+      display: block;
+    }
+
+    /* ====== BODY TOOLTIP ====== */
+    #body-tooltip {
+      position: absolute;
+      pointer-events: none;
+      z-index: 100;
+      background: var(--surface-2);
+      border: 1px solid var(--border-accent);
+      border-radius: var(--r-md);
+      padding: 10px 13px;
+      min-width: 170px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--text);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+      display: none;
+      line-height: 1.7;
+    }
+
+    #body-tooltip .tt-name {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 11px;
+      color: var(--accent);
+      letter-spacing: 1px;
+      margin-bottom: 5px;
+    }
+
+    #body-tooltip .tt-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    #body-tooltip .tt-key {
+      color: var(--text-dim);
+    }
+
+    #body-tooltip .tt-val {
+      color: var(--bright);
+      font-weight: 600;
+    }
+
+
+
+
+
+
+
+
+
+
+
+
+
+    /* ====== ENERGY GRAPH ====== */
+    #energy-graph-wrap {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      z-index: 10;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      padding: 8px 10px;
+      display: none;
+    }
+
+    #energy-graph-wrap.visible {
+      display: block;
+    }
+
+    .eg-title {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      color: var(--text-faint);
+      letter-spacing: 1.5px;
+      margin-bottom: 5px;
+    }
+
+    #energy-canvas {
+      display: block;
+    }
+
+    /* ====== KEYBOARD SHORTCUT HINT ====== */
+    #kb-hint {
+      position: absolute;
+      bottom: 12px;
+      right: 12px;
+      z-index: 10;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      color: var(--text-faint);
+      opacity: .55;
+      pointer-events: none;
+      text-align: right;
+      line-height: 1.8;
+    }
+
+    /* ====== 3D MODE ====== */
+    #btn-3d {
+      padding: 7px 12px;
+      background: rgba(124, 143, 255, 0.08);
+      border: 1px solid rgba(124, 143, 255, 0.25);
+      border-radius: var(--r-sm);
+      color: var(--accent-2);
+      font-size: 10.5px;
+      font-family: 'JetBrains Mono', monospace;
+      letter-spacing: 0.3px;
+      cursor: pointer;
+      transition: all .15s;
+    }
+
+    #btn-3d:hover {
+      background: rgba(124, 143, 255, 0.18);
+    }
+
+    #btn-3d.active {
+      background: rgba(124, 143, 255, 0.22);
+      border-color: rgba(124, 143, 255, 0.7);
+      box-shadow: 0 0 12px rgba(124, 143, 255, 0.35);
+    }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+
+<body>
+  <canvas id="stars"></canvas>
+
+  <div class="app">
+
+    <!-- ══════════════ HEADER RIBBON ══════════════ -->
+    <header>
+      <div class="logo">
+        <div class="logo-ring">⚛</div>
+        <div>
+          <div class="logo-name">ASTRO THESAURUS</div>
+          <div class="logo-sub">Where Gravity Tells Its Story</div>
+        </div>
+      </div>
+
+      <!-- Quick Simulate search -->
+      <div class="sim-bar">
+        <span class="sim-bar-tag">Quick Simulate</span>
+        <div class="sim-bar-wrap">
+          <input id="sim-input" type="text" placeholder="Describe any gravitational system…" autocomplete="off">
+          <button id="sim-go">▶</button>
+          <!-- Suggestions removed -->
+        </div>
+      </div>
+
+      <div class="hstats">
+        <div class="hs"><span class="hs-l">Scenario</span><span class="hs-v" id="hs-sc">—</span></div>
+        <div class="hs"><span class="hs-l">Bodies</span><span class="hs-v" id="hs-bd">0</span></div>
+        <div class="hs"><span class="hs-l">Time</span><span class="hs-v" id="hs-t">0.000</span></div>
+        <div class="hs"><span class="hs-l">FPS</span><span class="hs-v" id="hs-fps">—</span></div>
+        <div class="pill">
+          <div class="dot"></div><span class="pill-t">REBOUND</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ══════════════ CENTER — SIMULATION ══════════════ -->
+    <div id="center">
+
+      <!-- Section header: LIVE SIMULATION / ORBITAL PLOT tabs + energy -->
+      <div class="sec-hdr" id="view-hdr">
+        <div class="vtab-group">
+          <button class="vtab active" id="vt-sim" onclick="setView('sim')">
+            ▶ LIVE SIMULATION
+          </button>
+          <button class="vtab gold-tab" id="vt-plot" onclick="setView('plot')">
+            ◈ ORBITAL PLOT
+          </button>
+        </div>
+        <div class="sec-hdr-sp"></div>
+        <div id="energy-badge" class="sec-hdr-badge">ΔE/E: —</div>
+      </div>
+
+      <!-- Simulation options bar -->
+      <div id="sim-opts">
+        <button class="btn on" id="btn-pause">⏸ Pause</button>
+        <button class="btn red" id="btn-reset">↺ Reset</button>
+        <div class="opts-sep"></div>
+        <button class="btn on" id="btn-trail">◎ Trails</button>
+        <button class="btn on" id="btn-glow">✦ Glow</button>
+        <button class="btn on" id="btn-lbl">⌖ Labels</button>
+        <button class="btn" id="btn-elems">⊙ Elements</button>
+        <button class="btn" id="btn-3d" title="Toggle 3D view">&#9670; 3D</button>
+        <div class="opts-sep"></div>
+        <button class="btn-nasa" id="btn-nasa"
+          title="Load today&#39;s real planetary positions from NASA JPL Horizons">🛰 NASA Live</button>
+        <button class="btn-screenshot" id="btn-screenshot" title="Save canvas as PNG">📷 Screenshot</button>
+        <button class="btn-record" id="btn-record" title="Record simulation as WebM video">🔴 Record</button>
+        <div class="opts-sep"></div>
+        <div class="sl-inline">
+          <span class="sl-lbl-s">Speed</span>
+          <input type="range" id="spd-sl" min="1" max="16" value="1">
+          <span class="sl-val" id="spd-v">1×</span>
+        </div>
+        <div class="sl-inline" style="margin-left:6px">
+          <span class="sl-lbl-s">Trail</span>
+          <input type="range" id="trl-sl" min="1" max="10" value="4">
+          <span class="sl-val" id="trl-v">Med</span>
+        </div>
+      </div>
+
+      <!-- Status bar — z-index:10, high contrast, no opacity tricks -->
+      <div id="status-bar">
+        <div id="status-dot"></div>
+        <span id="status-txt">Ready - Enter a simulation prompt above or ask the AI assistant</span>
+      </div>
+
+      <!-- Canvas -->
+      <div id="canvas-wrap">
+        <canvas id="sim-canvas"></canvas>
+        <div id="sim-canvas-3d" style="display:none;position:absolute;inset:0;"></div>
+        <div id="collision-flash"></div>
+        <div id="rec-badge">● REC</div>
+        <div class="cv-corner tl"></div>
+        <div class="cv-corner tr"></div>
+        <div class="cv-corner bl"></div>
+        <div class="cv-corner br"></div>
+        <div class="cv-hud" id="hud-tl">
+          <div>Astro Thesaurus // REBOUND v4</div>
+          <div id="hud-sc">Awaiting simulation</div>
+        </div>
+        <div class="cv-hud" id="hud-tr">
+          <div id="hud-info">Enter a prompt above</div>
+          <div id="hud-int"></div>
+        </div>
+        <div class="cv-hud" id="hud-bl">
+          <div id="hud-desc"></div>
+        </div>
+        <div id="body-tooltip"></div>
+        <div id="energy-graph-wrap">
+          <div class="eg-title">ENERGY DRIFT</div>
+          <canvas id="energy-canvas" width="180" height="50"></canvas>
+        </div>
+        <div id="kb-hint">SPACE pause   R reset   S screenshot   T trails   G glow   E elements</div>
+        <div id="watermark">REBOUND</div>
+        <div id="empty-state">
+          <div class="es-title">Live Simulation</div>
+          <div class="es-divider"></div>
+          <div class="es-txt">Type any gravitational system above<br>REBOUND simulates it live in real-time</div>
+        </div>
+      </div>
+
+      <!-- Plot view -->
+      <div id="plot-wrap">
+        <div id="plot-empty">
+          <div class="pe-title">Orbital Plot</div>
+          <div class="pe-divider"></div>
+          <div class="pe-txt">Ask the AI assistant to generate<br>an orbital plot for any body or system</div>
+        </div>
+        <img id="plot-img" alt="Orbital Plot">
+      </div>
+
+    </div><!-- #center -->
+
+    <!-- ══════════════ RIGHT — AI ASSISTANT (full height) ══════════════ -->
+    <div id="right">
+
+      <!-- Section header: AI ASSISTANT — dark highlight -->
+      <div class="sec-hdr" style="height:58px; border-top:none;">
+        <div class="sec-hdr-title">
+          <span class="sec-hdr-dot"></span>
+          AI ORBITAL ASSISTANT
+        </div>
+        <div class="sec-hdr-sp"></div>
+        <span class="sec-hdr-badge">RAG · Llama 3.1</span>
+      </div>
+
+      <div id="chat-msgs">
+        <div class="welcome">
+          <div class="wc-title">REBOUND + RAG Active</div>
+          <div class="wc-body">Ask anything in plain English. Simulation prompts auto-launch in the viewer.</div>
+          <div class="wc-exs"></div>
+        </div>
+      </div>
+
+      <div id="input-area">
+        <!-- System status — always visible above input -->
+        <div class="api-row">
+          <div class="api-dot wait" id="api-dot"></div>
+          <span class="api-lbl" id="api-lbl">Checking connection…</span>
+        </div>
+        <div class="inp-row">
+          <textarea id="chat-in" placeholder="Ask about orbital mechanics, Kepler's laws, exoplanets…"
+            rows="2"></textarea>
+          <button id="send">➤</button>
+        </div>
+      </div>
+
+    </div><!-- #right -->
+
+    <!-- CUSTOM SCENARIO EDITOR PANEL -->
+
+
+  </div><!-- .app -->
+
+  <script>
+    'use strict';
+
+    var API = 'http://localhost:8000';
+    var WS_URL = 'ws://localhost:8000/ws/sim';
+
+    var ws = null;
+    var simState = {
+      playing: true, showTrails: true, showGlow: true, showLabels: true,
+      trailAlpha: 0.12, speedMult: 1, currentBodies: [], scale: 180, scenarioName: '',
+      trails: []   // BUG FIX: was referenced in Reset handler but never declared
+    };
+    var fpsCount = 0, fpsLast = Date.now(), fps = 0, currentView = 'sim';
+
+    // ── STARFIELD ────────────────────────────────────────────────
+    (function () {
+      var c = document.getElementById('stars'), ctx = c.getContext('2d'), stars = [], shooters = [];
+      function rs() { c.width = innerWidth; c.height = innerHeight; }
+      function init() {
+        stars = [];
+        for (var i = 0; i < 500; i++) stars.push({ x: Math.random() * c.width, y: Math.random() * c.height, r: Math.random() * 1.4 + 0.1, a: Math.random() * Math.PI * 2, s: Math.random() * 0.35 + 0.015, h: Math.random() * 80 + 190, bright: i < 40 });
+      }
+      function draw() {
+        ctx.clearRect(0, 0, c.width, c.height);
+        stars.forEach(function (s) {
+          s.a += s.s * 0.01;
+          var al = ((Math.sin(s.a) + 1) / 2) * 0.75 + 0.05;
+          ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          ctx.fillStyle = 'hsla(' + s.h + ',50%,90%,' + al + ')'; ctx.fill();
+        });
+        // Shooting stars
+        if (Math.random() < 0.003) shooters.push({ x: Math.random() * c.width * .7, y: Math.random() * c.height * .5, vx: Math.random() * 7 + 3, vy: Math.random() * 3 + 1.5, life: 1, len: Math.random() * 70 + 30 });
+        shooters = shooters.filter(function (s) {
+          s.x += s.vx; s.y += s.vy; s.life -= 0.028;
+          if (s.life <= 0) return false;
+          ctx.strokeStyle = 'rgba(200,220,255,' + s.life * 0.65 + ')'; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - s.vx * s.len / 10, s.y - s.vy * s.len / 10); ctx.stroke();
+          return true;
+        });
+        requestAnimationFrame(draw);
+      }
+      rs(); init(); draw();
+      window.addEventListener('resize', function () { rs(); init(); });
+    })();
+
+    // ── CANVAS ───────────────────────────────────────────────────
+    var canvas = document.getElementById('sim-canvas'), ctx = canvas.getContext('2d');
+    function resizeCanvas() {
+      var w = document.getElementById('canvas-wrap');
+      canvas.width = w.offsetWidth; canvas.height = w.offsetHeight;
+    }
+
+    // ── VIEW TOGGLE ──────────────────────────────────────────────
+    function setView(v) {
+      currentView = v;
+      document.getElementById('vt-sim').className = v === 'sim' ? 'vtab active' : 'vtab';
+      document.getElementById('vt-plot').className = v === 'plot' ? 'vtab gold-tab active' : 'vtab gold-tab';
+      document.getElementById('canvas-wrap').style.display = v === 'sim' ? 'block' : 'none';
+      document.getElementById('plot-wrap').style.display = v === 'plot' ? 'flex' : 'none';
+      var hdr = document.getElementById('view-hdr');
+      hdr.className = v === 'plot' ? 'sec-hdr gold' : 'sec-hdr';
+      // update status text only when no sim is running
+      if (!simState.scenarioName) {
+        var txt = v === 'plot'
+          ? 'Ready - Ask the AI assistant to generate an orbital plot'
+          : 'Ready - Enter a simulation prompt above or ask the AI assistant';
+        document.getElementById('status-txt').textContent = txt;
+      }
+    }
+
+    // Suggestions UI removed (handlers disabled)
+
+    // ── WEBSOCKET ────────────────────────────────────────────────
+    function connectWS(onOpen) {
+      if (ws && ws.readyState < 2) { ws.close(); }
+      setStatus('spin', 'Connecting to REBOUND server…');
+      ws = new WebSocket(WS_URL);
+      ws.onopen = function () { setStatus('ok', 'Connected to REBOUND'); if (onOpen) onOpen(); };
+      ws.onmessage = function (e) { handleWsMessage(JSON.parse(e.data)); };
+      ws.onerror = function () { setStatus('err', 'WebSocket error — is websocket_server.py running?'); };
+      ws.onclose = function () { setStatus('err', 'Disconnected from server'); };
+    }
+    function wsSend(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+
+    function handleWsMessage(msg) {
+      if (msg.type === 'status') { setStatus('spin', msg.message); }
+      else if (msg.type === 'error') { setStatus('err', msg.message); addMsg('err', msg.message, null); }
+      else if (msg.type === 'scenario') {
+        var d = msg.data;
+        simState.scale = d.scale || 180; simState.scenarioName = d.name || '?';
+        simState.camOffX = 0; simState.camOffY = 0; simState.manualZoom = false;
+        document.getElementById('hs-sc').textContent = (d.name || '?').slice(0, 12).toUpperCase();
+        document.getElementById('hs-bd').textContent = d.N || '?';
+        document.getElementById('hud-sc').textContent = (d.name || '').toUpperCase();
+        document.getElementById('hud-info').textContent = d.N + ' BODIES';
+        document.getElementById('hud-int').textContent = 'INTEGRATOR: ' + (d.integrator || '').toUpperCase();
+        document.getElementById('hud-desc').textContent = d.description || '';
+        document.getElementById('watermark').textContent = (d.name || '').toUpperCase();
+        document.getElementById('empty-state').style.display = 'none';
+        setStatus('ok', 'Running: ' + d.name + (msg.source === 'ai' ? ' (AI-generated)' : ''));
+        setView('sim'); simState.playing = true;
+        addMsg('sys', (msg.source === 'ai' ? '⚡ AI: ' : '✓ ') + d.name + ' — ' + d.N + ' bodies, ' + (d.integrator || '').toUpperCase(), null);
+      }
+      else if (msg.type === 'frame') {
+        renderFrame(msg.data);
+        if (msg.data.collision) {
+          triggerCollisionFlash();
+          addMsg('sys', '💥 Collision! Bodies merged — ' + msg.data.N + ' remaining', null);
+        }
+        fpsCount++;
+        var now = Date.now();
+        if (now - fpsLast >= 1000) { fps = fpsCount; fpsCount = 0; fpsLast = now; document.getElementById('hs-fps').textContent = fps; }
+      }
+      else if (msg.type === 'elements') { showElements(msg.data); }
+    }
+
+    // ── RENDER ───────────────────────────────────────────────────
+    var TYPE_GLOW = { star: 3.5, giant: 4.5, blackhole: 7, neutron: 6, dwarf: 3, planet: 2.8, debris: 1.5, asteroid: 1.5, moon: 2.5, comet: 4, spacecraft: 2 };
+    function hexRgb(h) {
+      h = h.replace('#', ''); if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      return parseInt(h.slice(0, 2), 16) + ',' + parseInt(h.slice(2, 4), 16) + ',' + parseInt(h.slice(4, 6), 16);
+    }
+
+
+    // ── AU-TO-PIXEL: sqrt-radial stretch for wide systems ─────────
+    // For systems spanning > 4 AU (solar system scale), linear scale
+    // crushes inner planets. Sqrt radial stretch keeps all bodies
+    // visible while preserving orbital directions.
+    // Tight systems (binaries, TRAPPIST) use normal linear mapping.
+    function auToPixel(ax, ay, cx, cy, scale, span) {
+      if (!simState.stretchScale || span <= 4) {
+        return { px: cx + ax * scale, py: cy + ay * scale };
+      }
+      // Logarithmic stretch: gives inner planets (0.4-1.5 AU) and
+      // outer planets (5-30 AU) both visible separation
+      var r = Math.sqrt(ax * ax + ay * ay);
+      if (r < 1e-9) return { px: cx, py: cy };
+      var angle = Math.atan2(ay, ax);
+      var logR = Math.log(1 + r * 80 / span) / Math.log(1 + 80);
+      var rDisplay = logR * simState.stretchRadius;
+      return {
+        px: cx + Math.cos(angle) * rDisplay,
+        py: cy + Math.sin(angle) * rDisplay
+      };
+    }
+    function renderFrame(data) {
+      var W = canvas.width, H = canvas.height, scale = simState.scale;
+      var cx = W / 2 + (simState.camOffX || 0), cy = H / 2 + (simState.camOffY || 0);
+      ctx.fillStyle = simState.showTrails ? 'rgba(0,0,10,' + simState.trailAlpha + ')' : '#000010';
+      ctx.fillRect(0, 0, W, H);
+      document.getElementById('hs-t').textContent = (data.t || 0).toFixed(3);
+      var dE = data.energy_drift || 0;
+      var eb = document.getElementById('energy-badge');
+      eb.textContent = 'ΔE/E: ' + dE.toExponential(1);
+      eb.style.color = dE < 1e-6 ? '#00ff88' : dE < 1e-3 ? '#ffcc44' : '#ff4444';
+      var bodies = data.bodies || []; simState.currentBodies = bodies;
+
+      // AUTO-SCALE: dynamically fit all bodies into ~70% of canvas each frame
+      if (bodies.length > 1 && !simState.manualZoom) {
+        var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        bodies.forEach(function (b) {
+          if (b.x < minX) minX = b.x; if (b.x > maxX) maxX = b.x;
+          if (b.y < minY) minY = b.y; if (b.y > maxY) maxY = b.y;
+        });
+        var spanX = maxX - minX, spanY = maxY - minY;
+        var span = Math.max(spanX, spanY, 1e-6); // AU
+        simState.currentSpan = span;
+        simState.stretchScale = span > 2; // log stretch for any multi-AU system
+        if (simState.stretchScale) {
+          simState.stretchRadius = Math.min(W, H) * 0.44;
+          scale = simState.scale;
+        } else {
+          var targetScale = Math.min(W, H) * 0.38 / span;
+          simState.scale = simState.scale * 0.96 + targetScale * 0.04;
+          scale = simState.scale;
+        }
+        // Re-center on centroid
+        var comX = 0, comY = 0, totalM = 0;
+        bodies.forEach(function (b) { var m = b.mass || 1; comX += b.x * m; comY += b.y * m; totalM += m; });
+        simState.camOffX = (simState.camOffX || 0) * 0.96 - (comX / totalM) * scale * 0.04;
+        simState.camOffY = (simState.camOffY || 0) * 0.96 - (comY / totalM) * scale * 0.04;
+      }
+      var cx = W / 2 + (simState.camOffX || 0), cy = H / 2 + (simState.camOffY || 0);
+
+      // Z-ORDER FIX: Render stars first (background), then planets by distance
+      var sortedBodies = bodies.slice().sort(function (a, b) {
+        // Stars always in back
+        if (a.type === 'star' && b.type !== 'star') return -1;
+        if (b.type === 'star' && a.type !== 'star') return 1;
+        // Render farther bodies first (they go behind)
+        var distA = a.x * a.x + a.y * a.y;
+        var distB = b.x * b.x + b.y * b.y;
+        return distB - distA;
+      });
+
+      sortedBodies.forEach(function (b) {
+        var _p = auToPixel(b.x, b.y, cx, cy, scale, simState.currentSpan || 1); var px = _p.px, py = _p.py; var r = b.radius || 5;
+        var rgb = hexRgb(b.color || '#ffffff'), gm = TYPE_GLOW[b.type] || 3;
+        if (simState.showGlow) {
+          var g1 = ctx.createRadialGradient(px, py, 0, px, py, r * gm * 3);
+          g1.addColorStop(0, 'rgba(' + rgb + ',0.10)'); g1.addColorStop(1, 'rgba(' + rgb + ',0)');
+          ctx.beginPath(); ctx.arc(px, py, r * gm * 3, 0, Math.PI * 2); ctx.fillStyle = g1; ctx.fill();
+          var g2 = ctx.createRadialGradient(px, py, 0, px, py, r * gm);
+          g2.addColorStop(0, 'rgba(' + rgb + ',0.60)'); g2.addColorStop(0.5, 'rgba(' + rgb + ',0.18)'); g2.addColorStop(1, 'rgba(' + rgb + ',0)');
+          ctx.beginPath(); ctx.arc(px, py, r * gm, 0, Math.PI * 2); ctx.fillStyle = g2; ctx.fill();
+        }
+        ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fillStyle = b.color || '#ffffff'; ctx.fill();
+        if (r > 4 && simState.showGlow) {
+          var gs = ctx.createRadialGradient(px - r * .3, py - r * .3, 0, px, py, r);
+          gs.addColorStop(0, 'rgba(255,255,255,0.38)'); gs.addColorStop(0.5, 'rgba(255,255,255,0.08)'); gs.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fillStyle = gs; ctx.fill();
+        }
+        if (b.type === 'blackhole') {
+          [1.8, 2.5, 3.4].forEach(function (m, i) {
+            ctx.beginPath(); ctx.arc(px, py, r * m, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(' + rgb + ',' + (0.44 - i * 0.12) + ')'; ctx.lineWidth = 1.5 - i * 0.35; ctx.stroke();
+          });
+        }
+        if (simState.showLabels && bodies.length <= 24) {
+          ctx.font = '500 8.5px "Space Grotesk",sans-serif';
+          ctx.fillStyle = 'rgba(180,210,255,0.6)';
+          ctx.fillText(b.name, px + r + 4, py + 3);
+        }
+      });
+    }
+
+    // ── SIM CONTROLS ─────────────────────────────────────────────
+    function startSim(prompt) {
+      var go = document.getElementById('sim-go');
+      go.disabled = true; go.textContent = '⏳';
+      setStatus('spin', 'Requesting: ' + prompt);
+      connectWS(function () {
+        wsSend({ action: 'start', prompt: prompt, fps: 30, steps_per_frame: simState.speedMult });
+        go.disabled = false; go.textContent = '▶';
+      });
+    }
+
+    var simInput = document.getElementById('sim-input');
+    document.getElementById('sim-go').addEventListener('click', function () {
+      var p = simInput.value.trim(); if (p) startSim(p);
+    });
+    simInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { var p = this.value.trim(); if (p) startSim(p); }
+    });
+
+    document.getElementById('btn-pause').addEventListener('click', function () {
+      simState.playing = !simState.playing;
+      wsSend({ action: simState.playing ? 'resume' : 'pause' });
+      this.textContent = simState.playing ? '⏸ Pause' : '▶ Play';
+      this.className = simState.playing ? 'btn on' : 'btn';
+    });
+    document.getElementById('btn-reset').addEventListener('click', function () {
+      wsSend({ action: 'reset' });
+      simState.trails = [];   // BUG FIX: was iterating undefined array
+      simState.playing = false;
+      var pauseBtn = document.getElementById('btn-pause');
+      pauseBtn.textContent = '▶ Play';
+      pauseBtn.className = 'btn';
+      ctx.fillStyle = '#000010';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    });
+    document.getElementById('btn-trail').addEventListener('click', function () { simState.showTrails = !simState.showTrails; this.className = simState.showTrails ? 'btn on' : 'btn'; });
+    document.getElementById('btn-glow').addEventListener('click', function () { simState.showGlow = !simState.showGlow; this.className = simState.showGlow ? 'btn on' : 'btn'; });
+    document.getElementById('btn-lbl').addEventListener('click', function () { simState.showLabels = !simState.showLabels; this.className = simState.showLabels ? 'btn on' : 'btn'; });
+    document.getElementById('btn-elems').addEventListener('click', function () { wsSend({ action: 'get_elements' }); });
+    document.getElementById('spd-sl').addEventListener('input', function () {
+      simState.speedMult = parseInt(this.value);
+      document.getElementById('spd-v').textContent = simState.speedMult + '×';
+      wsSend({ action: 'set_speed', multiplier: simState.speedMult });
+    });
+    document.getElementById('trl-sl').addEventListener('input', function () {
+      var v = parseInt(this.value);
+      var labels = ['', 'V.Long', 'Long', 'Long', 'Med', 'Med', 'Short', 'Short', 'Fast', 'V.Fast', 'Inst'];
+      simState.trailAlpha = v * 0.025 + 0.015;
+      document.getElementById('trl-v').textContent = labels[v];
+    });
+
+
+
+    // ── ELEMENTS ─────────────────────────────────────────────────
+    function showElements(elements) {
+      if (!elements || !elements.length) return;
+      var div = document.createElement('div');
+      div.className = 'msg msg-a';
+      div.innerHTML = '<div class="msg-a-tag">Orbital Elements</div>';
+      var tbl = document.createElement('table'); tbl.className = 'dtable';
+      var hdr = document.createElement('tr');
+      hdr.innerHTML = '<td><b>Body</b></td><td><b>a (AU)</b></td><td><b>e</b></td><td><b>P (yr)</b></td><td><b>inc (°)</b></td>';
+      tbl.appendChild(hdr);
+      elements.forEach(function (el) {
+        if (el.error) return;
+        var tr = document.createElement('tr');
+        tr.innerHTML = '<td>' + el.name + '</td>'
+          + '<td>' + (el.a !== undefined ? el.a.toFixed(4) : '—') + '</td>'
+          + '<td>' + (el.e !== undefined ? el.e.toFixed(4) : '—') + '</td>'
+          + '<td>' + (el.P !== undefined ? el.P.toFixed(4) : '—') + '</td>'
+          + '<td>' + (el.inc !== undefined ? el.inc.toFixed(2) : '—') + '</td>';
+        tbl.appendChild(tr);
+      });
+      div.appendChild(tbl);
+      var msgs = document.getElementById('chat-msgs');
+      msgs.appendChild(div); msgs.scrollTop = msgs.scrollHeight;
+    }
+
+    // ── STATUS ───────────────────────────────────────────────────
+    function setStatus(state, msg) {
+      var dot = document.getElementById('status-dot');
+      dot.className = ''; dot.classList.add(state);
+      document.getElementById('status-txt').textContent = msg;
+    }
+
+    // ── CHAT ─────────────────────────────────────────────────────
+    function fillChat(t) { document.getElementById('chat-in').value = t; document.getElementById('chat-in').focus(); }
+    function fillSim(t) { document.getElementById('sim-input').value = t; startSim(t); }
+
+    // Core orbital-dynamics prompts — resolved by pattern-matching, no LLM
+    // needed, so these always work even without Ollama running.
+    var ORBITAL_EXAMPLES = [
+      { icon: '☉', label: 'Solar system', prompt: 'solar system' },
+      { icon: '↝', label: 'Hohmann transfer, Earth → Mars', prompt: 'hohmann transfer earth to mars' },
+      { icon: '△', label: 'Lagrange point (Jupiter Trojan)', prompt: 'lagrange point jupiter' },
+      { icon: '⟲', label: '2:1 orbital resonance', prompt: 'orbital resonance 2:1' },
+      { icon: '✦', label: 'Binary star system', prompt: 'binary star system' },
+      { icon: '☾', label: 'Earth-Moon system', prompt: 'earth moon' },
+    ];
+    (function renderOrbitalExamples() {
+      var wrap = document.querySelector('.wc-exs');
+      if (!wrap) return;
+      ORBITAL_EXAMPLES.forEach(function (ex) {
+        var el = document.createElement('div');
+        el.className = 'wce';
+        el.textContent = ex.icon + '  ' + ex.label;
+        el.title = ex.prompt;
+        el.addEventListener('click', function () { fillSim(ex.prompt); });
+        wrap.appendChild(el);
+      });
+    })();
+
+    function checkAPI() {
+      fetch(API + '/api/health')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          document.getElementById('api-dot').className = 'api-dot on';
+          document.getElementById('api-lbl').textContent = 'REBOUND ' + d.rebound + '  ·  RAG ' + d.rag_docs + ' docs  ·  Online';
+        })
+        .catch(function () {
+          document.getElementById('api-dot').className = 'api-dot off';
+          document.getElementById('api-lbl').textContent = 'API Offline — run websocket_server.py';
+        });
+    }
+
+    // addMsg(type, content, simPrompt)
+    // simPrompt: string → adds replay button; null → no replay button
+    function addMsg(type, content, simPrompt) {
+      var msgs = document.getElementById('chat-msgs');
+      var div = document.createElement('div');
+      if (type === 'u') {
+        div.className = 'msg msg-u'; div.textContent = content;
+      } else if (type === 'sys') {
+        div.className = 'msg msg-sys'; div.textContent = content;
+      } else if (type === 'err') {
+        div.className = 'msg msg-err'; div.textContent = content;
+      } else {
+        div.className = 'msg msg-a';
+        div.innerHTML = '<div class="msg-a-tag">AI · Llama 3.1</div>';
+        var p = document.createElement('p'); p.textContent = content.text || ''; div.appendChild(p);
+        if (content.data) {
+          var tbl = document.createElement('table'); tbl.className = 'dtable';
+          Object.entries(content.data).forEach(function (kv) {
+            if (typeof kv[1] === 'object') return;
+            var tr = document.createElement('tr');
+            tr.innerHTML = '<td>' + String(kv[0]).replace(/_/g, ' ') + '</td><td>' + kv[1] + '</td>';
+            tbl.appendChild(tr);
+          });
+          div.appendChild(tbl);
+        }
+        if (content.plot) {
+          var img = document.createElement('img'); img.className = 'chat-plot';
+          img.src = 'data:image/png;base64,' + content.plot;
+          img.addEventListener('click', function () {
+            var pi = document.getElementById('plot-img');
+            pi.src = img.src; pi.style.display = 'block';
+            document.getElementById('plot-empty').style.display = 'none';
+            setView('plot');
+          });
+          div.appendChild(img);
+        }
+        // ── REPLAY BUTTON ─────────────────────────────────────────
+        if (simPrompt) {
+          var rb = document.createElement('button');
+          rb.className = 'btn-replay';
+          var label = simPrompt.length > 36 ? simPrompt.slice(0, 36) + '…' : simPrompt;
+          rb.innerHTML = '<span class="btn-replay-icon">↺</span> Replay: ' + label;
+          (function (sp) { rb.addEventListener('click', function () { startSim(sp); addMsg('sys', '↺ Replaying: ' + sp, null); }); })(simPrompt);
+          div.appendChild(rb);
+        }
+      }
+      msgs.appendChild(div);
+      msgs.scrollTop = msgs.scrollHeight;
+    }
+
+    function addTyping() {
+      var msgs = document.getElementById('chat-msgs');
+      var d = document.createElement('div'); d.className = 'msg msg-a typing'; d.id = 'typing';
+      d.innerHTML = '<span></span><span></span><span></span>';
+      msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
+    }
+    function removeTyping() { var t = document.getElementById('typing'); if (t) t.remove(); }
+
+    function sendMsg() {
+      var inp = document.getElementById('chat-in');
+      var msg = inp.value.trim(); if (!msg) return;
+      addMsg('u', msg, null); inp.value = '';
+      document.getElementById('send').disabled = true; addTyping();
+      fetch(API + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: msg }) })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          removeTyping();
+          // pass sim_prompt so replay button appears when AI suggested a simulation
+          addMsg('a', { text: data.text, data: data.data, plot: data.plot }, data.sim_prompt || null);
+          if (data.plot) {
+            var pi = document.getElementById('plot-img');
+            pi.src = 'data:image/png;base64,' + data.plot; pi.style.display = 'block';
+            document.getElementById('plot-empty').style.display = 'none'; setView('plot');
+          }
+          if (data.sim_prompt) {
+            document.getElementById('sim-input').value = data.sim_prompt;
+            addMsg('sys', '⚡ Auto-launching simulation…', null);
+            setTimeout(function () { startSim(data.sim_prompt); }, 500);
+          }
+          document.getElementById('send').disabled = false;
+        })
+        .catch(function () {
+          removeTyping(); addMsg('err', 'Connection failed — is the server running?', null);
+          document.getElementById('send').disabled = false;
+        });
+    }
+
+    // ── INIT ─────────────────────────────────────────────────────
+    window.addEventListener('load', function () {
+      resizeCanvas(); checkAPI(); setInterval(checkAPI, 30000);
+      document.getElementById('send').addEventListener('click', sendMsg);
+      document.getElementById('chat-in').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMsg(); }
+      });
+      window.addEventListener('resize', function () {
+        resizeCanvas(); ctx.fillStyle = '#000010'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      });
+    });
+
+    // == COLLISION FLASH ==
+    function triggerCollisionFlash() {
+      var el = document.getElementById('collision-flash');
+      el.classList.add('flash');
+      setTimeout(function () { el.classList.remove('flash'); }, 400);
+    }
+
+    // == SCREENSHOT ==
+    document.getElementById('btn-screenshot').addEventListener('click', function () {
+      var out = document.createElement('canvas');
+      out.width = canvas.width; out.height = canvas.height;
+      var octx = out.getContext('2d');
+      octx.fillStyle = '#000010';
+      octx.fillRect(0, 0, out.width, out.height);
+      octx.drawImage(canvas, 0, 0);
+      octx.font = '700 11px "JetBrains Mono", monospace';
+      octx.fillStyle = 'rgba(0,220,180,0.45)';
+      octx.fillText('ASTRO THESAURUS  //  REBOUND', 14, out.height - 12);
+      var ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+      var name = (simState.scenarioName || 'astro').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      var link = document.createElement('a');
+      link.download = 'astro-' + name + '-' + ts + '.png';
+      link.href = out.toDataURL('image/png');
+      link.click();
+    });
+
+    // == NASA HORIZONS ==
+    document.getElementById('btn-nasa').addEventListener('click', function () {
+      var btn = this;
+      btn.disabled = true; btn.textContent = '⏳ Fetching…';
+      setStatus('spin', 'Loading live NASA JPL Horizons data…');
+      fetch(API + '/api/horizons')
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          btn.disabled = false; btn.textContent = '🛰 NASA Live';
+          if (!data.ok) { setStatus('err', 'NASA error: ' + (data.error || '')); return; }
+          connectWS(function () {
+            wsSend({ action: 'start', prompt: data.scenario.name, fps: 30, steps_per_frame: 2 });
+          });
+          addMsg('sys', '🛰 Live NASA Horizons loaded — real planetary positions for today', null);
+        })
+        .catch(function () {
+          btn.disabled = false; btn.textContent = '🛰 NASA Live';
+          setStatus('err', 'Could not reach server');
+        });
+    });
+
+    // == VIDEO EXPORT (MediaRecorder API - no libraries needed) ==
+    (function () {
+      var mediaRecorder = null;
+      var recordedChunks = [];
+      var isRecording = false;
+      var recordBtn = null;
+      var recBadge = null;
+
+      window.addEventListener('load', function () {
+        recordBtn = document.getElementById('btn-record');
+        recBadge = document.getElementById('rec-badge');
+
+        // Check browser support
+        if (!window.MediaRecorder) {
+          recordBtn.title = 'Video recording not supported in this browser';
+          recordBtn.style.opacity = '0.35';
+          recordBtn.style.cursor = 'not-allowed';
+          return;
+        }
+
+        recordBtn.addEventListener('click', function () {
+          if (!isRecording) {
+            startRecording();
+          } else {
+            stopRecording();
+          }
+        });
+      });
+
+      function startRecording() {
+        recordedChunks = [];
+
+        // Capture the sim canvas stream at 30fps
+        var stream = canvas.captureStream(30);
+
+        // Pick best supported format
+        var mimeType = '';
+        var ext = 'webm';
+        if (MediaRecorder.isTypeSupported('video/webm;codecs=vp9')) {
+          mimeType = 'video/webm;codecs=vp9';
+        } else if (MediaRecorder.isTypeSupported('video/webm;codecs=vp8')) {
+          mimeType = 'video/webm;codecs=vp8';
+        } else if (MediaRecorder.isTypeSupported('video/webm')) {
+          mimeType = 'video/webm';
+        } else if (MediaRecorder.isTypeSupported('video/mp4')) {
+          mimeType = 'video/mp4'; ext = 'mp4';
+        }
+
+        var options = mimeType ? { mimeType: mimeType, videoBitsPerSecond: 4000000 } : {};
+
+        try {
+          mediaRecorder = new MediaRecorder(stream, options);
+        } catch (e) {
+          addMsg('err', 'Recording failed: ' + e.message, null);
+          return;
+        }
+
+        mediaRecorder.ondataavailable = function (e) {
+          if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+        };
+
+        mediaRecorder.onstop = function () {
+          var blob = new Blob(recordedChunks, { type: mimeType || 'video/webm' });
+          var url = URL.createObjectURL(blob);
+          var ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+          var name = (simState.scenarioName || 'astro').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+          var link = document.createElement('a');
+          link.download = 'astro-' + name + '-' + ts + '.' + ext;
+          link.href = url;
+          link.click();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+          var sizeMB = (blob.size / 1048576).toFixed(1);
+          addMsg('sys', '🎬 Recording saved — ' + sizeMB + ' MB  (' + ext.toUpperCase() + ')', null);
+        };
+
+        mediaRecorder.start(100); // collect data every 100ms
+        isRecording = true;
+        recordBtn.textContent = '⏹ Stop';
+        recordBtn.classList.add('recording');
+        recBadge.classList.add('active');
+        addMsg('sys', '🔴 Recording started — click Stop to save', null);
+      }
+
+      function stopRecording() {
+        if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+          mediaRecorder.stop();
+        }
+        isRecording = false;
+        recordBtn.textContent = '🔴 Record';
+        recordBtn.classList.remove('recording');
+        recBadge.classList.remove('active');
+      }
+    })();
+
+    // ================================================================
+    // FEATURE: SPEED-COLORED TRAILS
+    // Store last 80 positions per body with speed for color mapping
+    // ================================================================
+    var trailStore = {};   // { bodyName: [{x,y,speed}, ...] }
+    var TRAIL_LEN = 80;
+    var trailColorMode = false;  // toggle: false = body color, true = speed heatmap
+
+    function speedToColor(speed, maxSpeed) {
+      // Map 0..1 (normalised speed) to blue->cyan->green->yellow->red
+      var t = Math.min(speed / (maxSpeed || 1), 1);
+      var r, g, b;
+      if (t < 0.25) { r = 0; g = Math.round(t * 4 * 255); b = 255; }
+      else if (t < 0.5) { r = 0; g = 255; b = Math.round((1 - (t - 0.25) * 4) * 255); }
+      else if (t < 0.75) { r = Math.round((t - 0.5) * 4 * 255); g = 255; b = 0; }
+      else { r = 255; g = Math.round((1 - (t - 0.75) * 4) * 255); b = 0; }
+      return 'rgb(' + r + ',' + g + ',' + b + ')';
+    }
+
+    function updateTrailStore(bodies) {
+      var maxSpeed = 0;
+      bodies.forEach(function (b) {
+        var spd = Math.sqrt((b.vx || 0) * (b.vx || 0) + (b.vy || 0) * (b.vy || 0));
+        if (spd > maxSpeed) maxSpeed = spd;
+      });
+      bodies.forEach(function (b) {
+        var key = b.name || b.color;
+        if (!trailStore[key]) trailStore[key] = [];
+        var spd = Math.sqrt((b.vx || 0) * (b.vx || 0) + (b.vy || 0) * (b.vy || 0));
+        trailStore[key].push({ x: b.x, y: b.y, speed: spd, maxSpeed: maxSpeed, color: b.color });
+        if (trailStore[key].length > TRAIL_LEN) trailStore[key].shift();
+      });
+    }
+
+    function drawSpeedTrails(W, H) {
+      var cx = W / 2, cy = H / 2, scale = simState.scale;
+      Object.keys(trailStore).forEach(function (key) {
+        var pts = trailStore[key];
+        if (pts.length < 2) return;
+        var maxSpd = pts[pts.length - 1].maxSpeed || 1;
+        for (var i = 1; i < pts.length; i++) {
+          var alpha = (i / pts.length) * 0.75;
+          var col = trailColorMode
+            ? speedToColor(pts[i].speed, maxSpd)
+            : (pts[i].color || '#ffffff');
+          ctx.beginPath();
+          ctx.moveTo(auToPixel(pts[i - 1].x, pts[i - 1].y, cx, cy, scale, simState.currentSpan || 1).px, auToPixel(pts[i - 1].x, pts[i - 1].y, cx, cy, scale, simState.currentSpan || 1).py);
+          var _tpt = auToPixel(pts[i].x, pts[i].y, cx, cy, scale, simState.currentSpan || 1); ctx.lineTo(_tpt.px, _tpt.py);
+          ctx.strokeStyle = col.startsWith('rgb(')
+            ? col.replace('rgb(', 'rgba(').replace(')', ',' + alpha + ')')
+            : col;
+          ctx.lineWidth = 1.5;
+          ctx.globalAlpha = alpha;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+      });
+    }
+
+    // ================================================================
+    // FEATURE: ENERGY / DRIFT GRAPH
+    // ================================================================
+    var energyHistory = [];
+    var MAX_ENERGY_PTS = 180;
+    var egCanvas = null, egCtx = null;
+    var showEnergyGraph = false;
+
+    function initEnergyGraph() {
+      egCanvas = document.getElementById('energy-canvas');
+      egCtx = egCanvas.getContext('2d');
+    }
+
+    function updateEnergyGraph(drift) {
+      energyHistory.push(drift);
+      if (energyHistory.length > MAX_ENERGY_PTS) energyHistory.shift();
+      if (!showEnergyGraph || !egCtx) return;
+      var W = egCanvas.width, H = egCanvas.height;
+      egCtx.fillStyle = 'rgba(2,6,24,0.0)';
+      egCtx.clearRect(0, 0, W, H);
+      // Grid line at 1e-6 and 1e-3
+      egCtx.strokeStyle = 'rgba(0,220,180,0.08)';
+      egCtx.lineWidth = 1;
+      [0.2, 0.5, 0.8].forEach(function (y) {
+        egCtx.beginPath(); egCtx.moveTo(0, y * H); egCtx.lineTo(W, y * H); egCtx.stroke();
+      });
+      if (energyHistory.length < 2) return;
+      var maxVal = Math.max.apply(null, energyHistory) || 1e-10;
+      egCtx.beginPath();
+      energyHistory.forEach(function (v, i) {
+        var x = (i / (MAX_ENERGY_PTS - 1)) * W;
+        var y = H - (Math.log10(v + 1e-15) - Math.log10(1e-15)) / (Math.log10(maxVal + 1e-15) - Math.log10(1e-15)) * H;
+        y = Math.max(0, Math.min(H, y));
+        i === 0 ? egCtx.moveTo(x, y) : egCtx.lineTo(x, y);
+      });
+      var grad = egCtx.createLinearGradient(0, 0, W, 0);
+      grad.addColorStop(0, 'rgba(0,220,180,0.3)');
+      grad.addColorStop(1, energyHistory[energyHistory.length - 1] > 1e-3 ? '#ff4444' : energyHistory[energyHistory.length - 1] > 1e-6 ? '#ffcc44' : '#00ff88');
+      egCtx.strokeStyle = grad;
+      egCtx.lineWidth = 1.5;
+      egCtx.stroke();
+    }
+
+    // Toggle energy graph with E key / button
+    function toggleEnergyGraph() {
+      showEnergyGraph = !showEnergyGraph;
+      document.getElementById('energy-graph-wrap').className = showEnergyGraph ? 'visible' : '';
+    }
+
+    // ================================================================
+    // FEATURE: BODY TOOLTIP ON HOVER
+    // ================================================================
+    var tooltip = null;
+    var hoveredBody = null;
+
+    function initTooltip() {
+      tooltip = document.getElementById('body-tooltip');
+      canvas.addEventListener('mousemove', onCanvasMouseMove);
+      canvas.addEventListener('mouseleave', function () {
+        if (tooltip) tooltip.style.display = 'none';
+        hoveredBody = null;
+      });
+    }
+
+    function onCanvasMouseMove(e) {
+      if (!tooltip || !simState.currentBodies.length) return;
+      var rect = canvas.getBoundingClientRect();
+      var mx = e.clientX - rect.left;
+      var my = e.clientY - rect.top;
+      var cx = canvas.width / 2 + (simState.camOffX || 0), cy = canvas.height / 2 + (simState.camOffY || 0), scale = simState.scale;
+      var best = null, bestDist = 999;
+      simState.currentBodies.forEach(function (b) {
+        var _tp = auToPixel(b.x, b.y, cx, cy, scale, simState.currentSpan || 1); var px = _tp.px, py = _tp.py;
+        var d = Math.sqrt((mx - px) * (mx - px) + (my - py) * (my - py));
+        if (d < Math.max((b.radius || 5) + 12, 20) && d < bestDist) {
+          bestDist = d; best = b;
+        }
+      });
+      if (best) {
+        hoveredBody = best;
+        var spd = Math.sqrt((best.vx || 0) * (best.vx || 0) + (best.vy || 0) * (best.vy || 0));
+        var r = Math.sqrt(best.x * best.x + best.y * best.y);
+        tooltip.innerHTML =
+          '<div class="tt-name">' + best.name + '</div>' +
+          '<div class="tt-row"><span class="tt-key">mass</span><span class="tt-val">' + (best.mass || 0).toExponential(2) + ' M☉</span></div>' +
+          '<div class="tt-row"><span class="tt-key">pos r</span><span class="tt-val">' + r.toFixed(3) + ' AU</span></div>' +
+          '<div class="tt-row"><span class="tt-key">speed</span><span class="tt-val">' + spd.toFixed(4) + ' AU/yr</span></div>' +
+          '<div class="tt-row"><span class="tt-key">x</span><span class="tt-val">' + best.x.toFixed(4) + '</span></div>' +
+          '<div class="tt-row"><span class="tt-key">y</span><span class="tt-val">' + best.y.toFixed(4) + '</span></div>';
+        // Position tooltip: keep inside canvas
+        var tw = 180, th = 110;
+        var tx = mx + 16, ty = my - th / 2;
+        var cw = rect.width, ch = rect.height;
+        if (tx + tw > cw) tx = mx - tw - 10;
+        if (ty < 0) ty = 4;
+        if (ty + th > ch) ty = ch - th - 4;
+        tooltip.style.left = tx + 'px';
+        tooltip.style.top = ty + 'px';
+        tooltip.style.display = 'block';
+      } else {
+        tooltip.style.display = 'none';
+        hoveredBody = null;
+      }
+    }
+
+    // ================================================================
+    // FEATURE: KEYBOARD SHORTCUTS
+    // ================================================================
+    document.addEventListener('keydown', function (e) {
+      // Ignore when typing in input/textarea
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      switch (e.key) {
+        case ' ':
+          e.preventDefault();
+          document.getElementById('btn-pause').click();
+          break;
+        case 'r': case 'R':
+          document.getElementById('btn-reset').click();
+          break;
+        case 's': case 'S':
+          document.getElementById('btn-screenshot').click();
+          break;
+        case 't': case 'T':
+          document.getElementById('btn-trail').click();
+          break;
+        case 'g': case 'G':
+          document.getElementById('btn-glow').click();
+          break;
+        case 'l': case 'L':
+          document.getElementById('btn-lbl').click();
+          break;
+        case 'e': case 'E':
+          toggleEnergyGraph();
+          break;
+        case 'c': case 'C':
+          trailColorMode = !trailColorMode;
+          trailStore = {};
+          break;
+        case 'Escape':
+          var menu = document.getElementById('preset-menu');
+          if (menu) menu.classList.remove('open');
+          break;
+      }
+    });
+
+    // ================================================================
+    // FEATURE: SHAREABLE SCENARIO URLS
+    // ================================================================
+    // ================================================================
+    // FEATURE: SCENARIO PRESETS DROPDOWN
+    // ================================================================
+    var PRESETS = [
+      { group: 'Classic Orbits' },
+      { name: 'Solar System', icon: '☉', prompt: 'The full solar system with all 8 planets orbiting the sun' },
+      { name: 'Earth-Moon System', icon: '🌕', prompt: 'Earth and Moon orbiting their common center of mass' },
+      { name: 'Binary Stars', icon: '★', prompt: 'Two equal mass stars in a circular binary orbit' },
+      { name: 'Triple Star System', icon: '✨', prompt: 'Hierarchical triple star system with stable outer orbit' },
+      { group: 'Chaos & Resonance' },
+      { name: 'Figure-8 Three Body', icon: '∞', prompt: 'Three equal mass bodies in the figure-8 choreography orbit' },
+      { name: '2:1 Orbital Resonance', icon: '🔄', prompt: 'Two planets locked in 2:1 mean motion resonance around a star' },
+      { name: 'Lagrange Points', icon: '△', prompt: 'Jupiter and a trojan asteroid at L4 Lagrange point' },
+      { name: 'Chaotic Three Body', icon: '💫', prompt: 'Three unequal mass bodies in chaotic gravitational interaction' },
+      { group: 'Collisions & Mergers' },
+      { name: 'Planetary Collision', icon: '💥', prompt: 'Two planets on collision course around a central star with collisions enabled' },
+      { name: 'Galaxy Merger', icon: '🌀', prompt: 'Two clusters of stars passing through each other in a galactic merger' },
+      { name: 'Rogue Planet', icon: '🌑', prompt: 'A rogue planet flying through a planetary system and disrupting orbits' },
+      { group: 'Exotic Systems' },
+      { name: 'Circumbinary Planet', icon: '🊙', prompt: 'A Tatooine-like planet orbiting around a binary star system' },
+      { name: 'Kozai Mechanism', icon: '🔃', prompt: 'Kozai-Lidov mechanism with inclined outer perturber causing eccentricity oscillation' },
+      { name: 'Hot Jupiter Migration', icon: '🔥', prompt: 'A hot Jupiter migrating inward through a planetary system via gravitational scattering' },
+    ];
+    document.addEventListener('click', function () {
+      var menu = document.getElementById('preset-menu');
+      if (menu) menu.classList.remove('open');
+    });
+
+    // ================================================================
+    // FEATURE: CUSTOM SCENARIO EDITOR
+    // ================================================================
+    var editorBodies = [];
+    var edBodyId = 0;
+    // ================================================================
+    // INIT all features on page load
+    // ================================================================
+    window.addEventListener('load', function () {
+      initTooltip();
+      initEnergyGraph();
+
+      // Patch renderFrame to also call trail store + energy graph
+      var _origRenderFrame = renderFrame;
+      renderFrame = function (data) {
+        _origRenderFrame(data);
+        if (simState.showTrails && data.bodies) updateTrailStore(data.bodies);
+        if (trailColorMode && data.bodies) drawSpeedTrails(canvas.width, canvas.height);
+        updateEnergyGraph(data.energy_drift || 0);
+      };
+
+      // Wire 3D toggle button
+      document.getElementById('btn-3d').addEventListener('click', function () {
+        mode3D ? disable3D() : enable3D();
+      });
+    });
+
+    // Add C key hint to kb-hint
+    document.addEventListener('DOMContentLoaded', function () {
+      var hint = document.getElementById('kb-hint');
+      if (hint) hint.innerHTML += '<br>C speed-color trails';
+    });
+    // ============================================================
+    // 3D SIMULATION MODE  (Three.js r128)
+    // Toggle with the 3D button. REBOUND physics stays 2D;
+    // sinusoidal Z adds visual depth. Mouse-drag orbits camera.
+    // ============================================================
+    var mode3D = false;
+    var threeRenderer = null, threeScene = null, threeCamera = null;
+    var threeAnimId = null;
+    var threeMeshes = {}, threeTrails = {}, threeTrailPts = {};
+    var threeSpherical = { theta: 0.4, phi: 1.1, radius: 220 };
+
+    function hexToThreeColor(hex) {
+      return parseInt((hex || '#ffffff').replace('#', ''), 16);
+    }
+
+    function init3D() {
+      if (!window.THREE) {
+        addMsg('err', 'Three.js CDN not loaded — check internet connection', null);
+        return false;
+      }
+      var container = document.getElementById('sim-canvas-3d');
+      var W = container.offsetWidth || canvas.width;
+      var H = container.offsetHeight || canvas.height;
+
+      threeRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+      threeRenderer.setSize(W, H);
+      threeRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      threeRenderer.setClearColor(0x000510, 1);
+      container.innerHTML = '';
+      container.appendChild(threeRenderer.domElement);
+
+      threeScene = new THREE.Scene();
+      threeCamera = new THREE.PerspectiveCamera(55, W / H, 0.01, 10000);
+      var sp = threeSpherical;
+      threeCamera.position.set(
+        sp.radius * Math.sin(sp.phi) * Math.sin(sp.theta),
+        sp.radius * Math.cos(sp.phi),
+        sp.radius * Math.sin(sp.phi) * Math.cos(sp.theta)
+      );
+      threeCamera.lookAt(0, 0, 0);
+
+      // Starfield
+      var sgeo = new THREE.BufferGeometry();
+      var sv = [];
+      for (var i = 0; i < 3000; i++) {
+        sv.push((Math.random() - 0.5) * 3000, (Math.random() - 0.5) * 3000, (Math.random() - 0.5) * 3000);
+      }
+      sgeo.setAttribute('position', new THREE.Float32BufferAttribute(sv, 3));
+      threeScene.add(new THREE.Points(sgeo,
+        new THREE.PointsMaterial({ color: 0xffffff, size: 0.7, transparent: true, opacity: 0.5 })));
+
+      // Lights
+      threeScene.add(new THREE.AmbientLight(0x334466, 1.5));
+      var sunLight = new THREE.PointLight(0xffffff, 2.5, 3000);
+      sunLight.name = '__sun_light';
+      threeScene.add(sunLight);
+
+      // Manual orbit camera controls
+      var dragging = false, lastMX = 0, lastMY = 0;
+      container.addEventListener('mousedown', function (e) {
+        dragging = true; lastMX = e.clientX; lastMY = e.clientY;
+      });
+      window.addEventListener('mouseup', function () { dragging = false; });
+      window.addEventListener('mousemove', function (e) {
+        if (!dragging || !mode3D) return;
+        threeSpherical.theta -= (e.clientX - lastMX) * 0.005;
+        threeSpherical.phi = Math.max(0.1, Math.min(Math.PI - 0.1,
+          threeSpherical.phi + (e.clientY - lastMY) * 0.005));
+        lastMX = e.clientX; lastMY = e.clientY;
+        var sp2 = threeSpherical;
+        threeCamera.position.set(
+          sp2.radius * Math.sin(sp2.phi) * Math.sin(sp2.theta),
+          sp2.radius * Math.cos(sp2.phi),
+          sp2.radius * Math.sin(sp2.phi) * Math.cos(sp2.theta)
+        );
+        threeCamera.lookAt(0, 0, 0);
+      });
+      container.addEventListener('wheel', function (e) {
+        threeSpherical.radius = Math.max(20, Math.min(800, threeSpherical.radius + e.deltaY * 0.25));
+        var sp2 = threeSpherical;
+        threeCamera.position.set(
+          sp2.radius * Math.sin(sp2.phi) * Math.sin(sp2.theta),
+          sp2.radius * Math.cos(sp2.phi),
+          sp2.radius * Math.sin(sp2.phi) * Math.cos(sp2.theta)
+        );
+        threeCamera.lookAt(0, 0, 0);
+        e.preventDefault();
+      }, { passive: false });
+
+      window.addEventListener('resize', function () {
+        if (!mode3D || !threeRenderer) return;
+        var W2 = container.offsetWidth, H2 = container.offsetHeight;
+        threeCamera.aspect = W2 / H2;
+        threeCamera.updateProjectionMatrix();
+        threeRenderer.setSize(W2, H2);
+      });
+      return true;
+    }
+
+    function sync3DBodies(bodies) {
+      if (!threeScene || !bodies) return;
+      var SCALE = (simState.scale || 180) * 0.45;
+      var t = performance.now() * 0.001;
+      var seen = {};
+
+      bodies.forEach(function (b, idx) {
+        var key = b.name || ('body_' + idx);
+        seen[key] = true;
+        var x3 = b.x * SCALE;
+        var y3 = b.y * SCALE;
+        var z3 = (b.type === 'star' || b.type === 'blackhole') ? 0
+          : Math.sin(t * 0.25 + idx * 1.3) * (12 + idx * 2.5);
+
+        if (!threeMeshes[key]) {
+          var r = Math.max(0.8, (b.radius || 6) * 0.55);
+          var col = hexToThreeColor(b.color);
+          var mat;
+          if (b.type === 'star') {
+            mat = new THREE.MeshBasicMaterial({ color: col });
+            var sl = new THREE.PointLight(col, 1.8, SCALE * 18);
+            sl.name = key + '_light';
+            threeScene.add(sl);
+          } else if (b.type === 'blackhole') {
+            mat = new THREE.MeshBasicMaterial({ color: 0x110011 });
+          } else {
+            mat = new THREE.MeshPhongMaterial({ color: col, shininess: 55, specular: 0x222222 });
+          }
+          var mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 20), mat);
+          mesh.name = key;
+          threeScene.add(mesh);
+          threeMeshes[key] = mesh;
+
+          // Trail line
+          var tmax = 120;
+          var tgeo = new THREE.BufferGeometry();
+          var tpos = new Float32Array(tmax * 3);
+          tgeo.setAttribute('position', new THREE.BufferAttribute(tpos, 3));
+          tgeo.setDrawRange(0, 0);
+          var trail = new THREE.Line(tgeo,
+            new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.4 }));
+          threeScene.add(trail);
+          threeTrails[key] = trail;
+          threeTrailPts[key] = { pts: [], max: tmax };
+        }
+
+        threeMeshes[key].position.set(x3, z3, y3);
+        var sl2 = threeScene.getObjectByName(key + '_light');
+        if (sl2) sl2.position.set(x3, z3, y3);
+        if (b.type === 'star' && idx === 0) {
+          var sunL = threeScene.getObjectByName('__sun_light');
+          if (sunL) sunL.position.set(x3, z3, y3);
+        }
+
+        if (simState.showTrails) {
+          var tp = threeTrailPts[key];
+          tp.pts.push(x3, z3, y3);
+          if (tp.pts.length > tp.max * 3) tp.pts.splice(0, 3);
+          var arr = threeTrails[key].geometry.attributes.position.array;
+          var n = Math.floor(tp.pts.length / 3);
+          for (var pi = 0; pi < n; pi++) {
+            arr[pi * 3] = tp.pts[pi * 3]; arr[pi * 3 + 1] = tp.pts[pi * 3 + 1]; arr[pi * 3 + 2] = tp.pts[pi * 3 + 2];
+          }
+          threeTrails[key].geometry.setDrawRange(0, n);
+          threeTrails[key].geometry.attributes.position.needsUpdate = true;
+        }
+      });
+
+      Object.keys(threeMeshes).forEach(function (key) {
+        if (!seen[key]) {
+          threeScene.remove(threeMeshes[key]);
+          threeScene.remove(threeTrails[key]);
+          var sl3 = threeScene.getObjectByName(key + '_light');
+          if (sl3) threeScene.remove(sl3);
+          delete threeMeshes[key]; delete threeTrails[key]; delete threeTrailPts[key];
+        }
+      });
+    }
+
+    function animateLoop3D() {
+      threeAnimId = requestAnimationFrame(animateLoop3D);
+      if (threeRenderer && threeScene && threeCamera)
+        threeRenderer.render(threeScene, threeCamera);
+    }
+
+    function enable3D() {
+      if (!init3D()) return;
+      mode3D = true;
+      canvas.style.display = 'none';
+      document.getElementById('sim-canvas-3d').style.display = 'block';
+      document.getElementById('btn-3d').classList.add('active');
+      document.getElementById('btn-3d').innerHTML = '&#9670; 2D';
+      var _origRF = renderFrame;
+      renderFrame = function (data) {
+        _origRF(data);
+        if (data.bodies) sync3DBodies(data.bodies);
+      };
+      animateLoop3D();
+      addMsg('sys', '3D mode active — drag to orbit camera, scroll to zoom', null);
+    }
+
+    function disable3D() {
+      mode3D = false;
+      canvas.style.display = '';
+      document.getElementById('sim-canvas-3d').style.display = 'none';
+      document.getElementById('btn-3d').classList.remove('active');
+      document.getElementById('btn-3d').innerHTML = '&#9670; 3D';
+      if (threeAnimId) { cancelAnimationFrame(threeAnimId); threeAnimId = null; }
+      if (threeRenderer) {
+        threeRenderer.dispose();
+        var c3 = document.getElementById('sim-canvas-3d');
+        if (c3.firstChild) c3.removeChild(c3.firstChild);
+        threeRenderer = null; threeScene = null; threeCamera = null;
+      }
+      threeMeshes = {}; threeTrails = {}; threeTrailPts = {};
+    }
+
+  </script>
+</body>
+
+</html>
