@@ -897,6 +897,7 @@
       flex-shrink: 0;
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 10px;
       min-height: 58px;
       padding: 8px 14px;
@@ -1661,10 +1662,6 @@
 
       #playback .slider input {
         width: 70px;
-      }
-
-      #playback {
-        flex-wrap: wrap;
       }
     }
 
@@ -4458,6 +4455,7 @@
         sp.radius * Math.sin(sp.phi) * Math.cos(sp.theta)
       );
       threeCamera.lookAt(0, 0, 0);
+      if (mode3D) sync3DBodies(simState.currentBodies);          // names find new places as the view turns
     }
 
     // Camera controls, attached once
@@ -4565,7 +4563,8 @@
 
     function sync3DBodies(bodies) {
       if (!threeScene || !bodies) return;
-      var seen = {}, orbits = simState.showOrbits ? orbitLines(bodies, simState.units) : {}, named = simState.showLabels && bodies.length <= MAX_NAMED;
+      threeCamera.updateMatrixWorld();
+      var seen = {}, names = [], orbits = simState.showOrbits ? orbitLines(bodies, simState.units) : {}, named = simState.showLabels && bodies.length <= MAX_NAMED;
       var setPoints = function (line, points) {
         var at = line.geometry.attributes.position;
         points.forEach(function (p, i) { var q = toScene(p); at.setXYZ(i, q[0], q[1], q[2]); });
@@ -4593,8 +4592,11 @@
         label.position.set(at[0], at[1], at[2]);
         // The sprite's size is a share of the view height at distance 1
         var share = 2 * Math.tan(threeCamera.fov * Math.PI / 360) / viewH / 2;
-        var gap = 3 + threeMeshes[key].geometry.parameters.radius * (b.name === 'Saturn' ? 2.1 : 1) / threeCamera.position.distanceTo(label.position) / share / 2;
-        label.center.set(-2 * gap / label.userData.width, 0.5);
+        if (named) {
+          var spot = label.position.clone().project(threeCamera), size = threeMeshes[key].geometry.parameters.radius * (b.name === 'Saturn' ? 2.1 : 1);
+          names.push({ name: key, x: (spot.x + 1) / 2 * viewW, y: (1 - spot.y) / 2 * viewH, w: label.userData.width / 2,
+            r: size / threeCamera.position.distanceTo(label.position) / share / 2 });
+        }
         label.scale.set(label.userData.width * share, label.userData.height * share, 1);
 
         trail.visible = simState.showTrails;
@@ -4607,6 +4609,12 @@
           });
           colors.needsUpdate = true;
         }
+      });
+
+      // The same places as in 2D; the pictures are 20 pixels high and the boxes 16
+      names.sort(function (a, b) { return (b.name === selectedBody) - (a.name === selectedBody) || b.r - a.r; });
+      placeLabels(names, viewW, viewH).forEach(function (box, i) {
+        threeLabels[names[i].name].center.set((names[i].x - box.x) / box.w, 1 - (names[i].y - box.y + 2) / 20);
       });
 
       Object.keys(threeMeshes).forEach(function (key) {
