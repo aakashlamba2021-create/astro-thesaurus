@@ -1,7 +1,7 @@
 # Astro Thesaurus v2.0 — Technical Document
 
-**Document Version:** 1.0  
-**Date:** April 1, 2026  
+**Document Version:** 2.1  
+**Date:** December 24, 2026  
 **Project:** AI-Powered Orbital Dynamics Simulator with RAG-Enhanced Chatbot
 
 ---
@@ -29,108 +29,112 @@
 Astro Thesaurus v2.0 is a real-time orbital mechanics platform combining:
 
 - **N-body physics simulation** using the REBOUND integrator, streamed at 30 FPS over WebSocket
-- **RAG (Retrieval-Augmented Generation) chatbot** backed by ChromaDB and Llama 3.1 (via Ollama)
+- **RAG (Retrieval-Augmented Generation) chatbot** backed by ChromaDB and a local model via Ollama (Llama 3.1 by default), with numbered sources
 - **Keplerian trajectory engine** for analytical orbit computation and Hohmann transfer calculations
-- **AI scenario generator** that converts natural-language prompts into fully parameterised simulation setups
+- **Scenario generator** that prefers formulas, NASA data and catalogues, and uses the language model only for free-form requests
 
-The system is entirely local — no external API keys are required. All AI inference runs through the user's local Ollama instance.
+The system runs locally and needs no API keys. All AI inference runs through the user's Ollama instance. The only outside services are NASA JPL Horizons (live positions), Google Fonts and, when the 3D view is opened, cdnjs (Three.js).
 
 ---
 
 ## 2. Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                        BROWSER CLIENT                           │
-│  index_rebound.html — Canvas renderer + WebSocket client        │
-│  index_v2.html      — Legacy chat-only interface                │
-└──────────────────────┬──────────────────────┬───────────────────┘
-                       │ HTTP :3000            │ WebSocket :8000
-                       ▼                       ▼
-              ┌────────────────┐   ┌──────────────────────────────┐
-              │  server_v2.js  │   │     websocket_server.py       │
-              │  Node.js HTTP  │   │  FastAPI + uvicorn            │
-              │  Static files  │   │  /ws/sim  — simulation stream │
-              └────────────────┘   │  /api/chat — RAG Q&A          │
-                                   │  /api/simulate — POST         │
-                                   │  /api/status  — health check  │
-                                   └──────────┬───────────────────┘
-                                              │
-                    ┌─────────────────────────┼──────────────────────┐
-                    ▼                         ▼                      ▼
-         ┌──────────────────┐   ┌─────────────────────┐  ┌──────────────────┐
-         │  rebound_engine  │   │    query_rag.py      │  │  physics_engine  │
-         │  N-body sim      │   │    ChromaDB client   │  │  Keplerian orbits│
-         │  IAS15/WHFast    │   │    1,226 documents   │  │  Hohmann calc    │
-         └──────────────────┘   └──────────┬──────────┘  └──────────────────┘
-                                           │
-                              ┌────────────┴────────────┐
-                              ▼                         ▼
-                    ┌──────────────────┐    ┌───────────────────────┐
-                    │   chroma_db/     │    │  intent_parser.py     │
-                    │  SQLite + HNSW   │    │  Ollama Llama 3.1     │
-                    │  vector store    │    │  JSON intent parser   │
-                    └──────────────────┘    └───────────────────────┘
-                                                        │
-                                           ┌────────────┴────────────┐
-                                           ▼                         ▼
-                                 ┌──────────────────┐   ┌────────────────────┐
-                                 │ ai_scenario_     │   │  scenario_         │
-                                 │ generator.py     │   │  validator.py      │
-                                 │ Prompt → JSON    │   │  Velocity fixer    │
-                                 └──────────────────┘   └────────────────────┘
+                    BROWSER  index_rebound.html  (index_v2.html: legacy)
+                       │ HTTP + WebSocket :8000
+                       ▼
+        websocket_server.py   /  /ws/sim  /api/*      (blocking work runs in threads)
+             │                                   │
+             ▼                                   ▼
+   simulation_service.py                  chat_service.py  ◄── api_server.py :8001 (legacy)
+     │        │        │                    │      │       │
+     │        │        │                    │      │       └─ physics_engine, visualizer
+     │        │        │                    │      │          (two-body orbits, Hohmann, plots)
+     │        │        │                    │      └─ intent_parser ─► ollama_client ─► Ollama
+     │        │        │                    └─ query_rag ─► catalog (datasets/)
+     │        │        │                                 ─► chroma_db/  or  knowledge_base
+     │        │        └─ approx_ephemeris (Horizons unreachable)
+     │        └─ rebound_engine ─► REBOUND, NASA JPL Horizons
+     │              └─ orbital_accuracy
+     └─ ai_scenario_generator
+            1. formulas and built-in systems
+            2. Horizons (real planets)
+            3. catalog (exoplanet systems)
+            4. ollama_client ─► resolve_orbits ─► scenario_validator
+
+   config.py: settings for all modules
 ```
 
 ### Port Layout
 
 | Port | Service | Protocol |
 |------|---------|----------|
-| 3000 | `server_v2.js` – static file server | HTTP |
+| 3000 | `server_v2.js` – optional static file server | HTTP |
 | 8000 | `websocket_server.py` – simulation & chat API (primary; serves `index_rebound.html`) | HTTP + WebSocket |
 | 8001 | `api_server.py` – chat-only API (legacy; serves `index_v2.html` only) | HTTP |
 | 11434 | Ollama – local LLM inference | HTTP |
+
+The three project servers listen on 127.0.0.1 unless `ASTRO_HOST` says otherwise.
 
 ---
 
 ## 3. Component Reference
 
 ### `websocket_server.py`
-Primary backend server (FastAPI). Combines all subsystems into a single process:
-- WebSocket endpoint `/ws/sim` streams N-body simulation frames
-- REST endpoint `/api/chat` handles RAG chatbot queries
-- REST endpoint `/api/simulate` accepts POST for on-demand simulation start
-- REST endpoint `/api/status` exposes health check with live RAG document count
+Primary backend server (FastAPI): page, `/ws/sim` stream and REST API (sections 8 and 10). One
+`SimulationSession` per connection. Language model, database, Horizons and integration calls run in worker
+threads, so a slow request does not delay other clients. A failed action produces an `error` message and
+leaves the connection usable.
+
+### `simulation_service.py`
+`prepare(prompt, custom_bodies)` turns a request into a loaded engine and a `data_source` label. If Horizons
+cannot be reached, planets come from `approx_ephemeris.py` and are labelled `approximate`. Downloaded
+positions are reused for one hour; the reported epoch is always the one used.
+
+### `chat_service.py`
+`answer(message)` for both servers. See section 6.
 
 ### `rebound_engine.py`
 Wraps the REBOUND C library through its Python bindings. Provides:
-- `ReboundEngine.load_scenario(dict)` — initialises a simulation from a scenario dict
-- `ReboundEngine.step()` — advances by `t_per_frame` and returns a frame dict
-- `ReboundEngine.reset()` — restores to the initial scenario state
-- Energy drift tracking (`(E - E₀) / E₀`) for integration quality monitoring
+- `load_scenario(dict)`, `load_from_horizons(names, integrator, epoch_jd)`
+- `step(n)` — advances by `n × t_per_frame` and returns a frame dict
+- `reset()` — restores an exact copy of the initial state (no network needed)
+- `snapshot()` — independent copy for reading in another thread
+- `energy_drift()`, `angular_momentum_drift()` — relative errors, or `None` where the measure has no meaning
+- Merging collisions, impulsive burns, and a 5-second limit per step (`SimulationStalled`)
+- Builders: solar system, figure-8, binary, Lagrange points L1–L5, resonance, Hohmann transfer
 
 ### `ai_scenario_generator.py`
-Sends natural-language prompts to the local Ollama `/api/generate` endpoint, requesting structured JSON. The generated scenario is then passed to `scenario_validator.py` before being loaded into REBOUND.
+`get_scenario(request)` tries built-in scenarios, then Horizons, then the exoplanet catalogue, then the
+language model. Returns `source` (`builtin`, `catalog` or `ai`) and `notices`. The model describes each orbit
+by host, semi-major axis and eccentricity; `resolve_orbits()` computes positions and velocities. A rejected
+reply is sent back once with the reason.
 
 ### `scenario_validator.py`
-Post-processes scenarios produced by the AI generator:
-- Detects bodies with velocities below 30 % of circular velocity (will crash)
-- Detects bodies with velocities above 150 % of escape velocity (hyperbolic escape)
-- Auto-corrects to circular orbit velocity when a problem is found
-- Preserves direction of the original velocity vector after rescaling
+- `normalize_scenario()` — checks types, ranges, duplicate names and coincident bodies. Raises `ScenarioError`
+- `validate_scenario(scenario, auto_fix, request)` — finds the body each object really orbits (moons, planets of
+  binaries), classifies the orbit and lists questionable ones
+- With `auto_fix` (AI scenarios only) it replaces the velocity of a body that is almost at rest or faster than
+  10× escape speed, unless the request asks for such motion. `modifications` and `original_scenario` record it.
+  Elliptical, highly eccentric and hyperbolic orbits are never made circular
 
-### `query_rag.py`
-ChromaDB client layer. Exposes:
-- `is_orbital_query(text)` — keyword guard to reject out-of-domain questions
-- `query_rag(question, n)` — plain top-N vector search
-- `query_rag_by_type(question, type, n)` — filtered search by metadata type
-- `query_rag_multi(question)` — composite search: concept definitions + planet data + exoplanet/comet/asteroid data merged into a single context string
+### `orbital_accuracy.py`
+Separate metrics for integration error, stability, reference elements and position against Horizons. See
+[`VALIDATION.md`](VALIDATION.md).
+
+### `query_rag.py`, `catalog.py`, `knowledge_base.py`
+- `is_orbital_query(text)` — whole-word domain check
+- `retrieve(question)` — dataset rows for named objects, planet notes, then vector search. Matches with a
+  distance above 1.32 are dropped. Keyword search over the notes when there is no database
+- `query_rag`, `query_rag_by_type`, `query_rag_multi` — older string interface, kept
+- `status()` — readiness for health checks
 
 ### `intent_parser.py`
-Sends user input to Ollama with a strict system prompt; returns a JSON object:
+`parse_intent(text)` recognises common requests by rules and asks the model only for unclear ones. Result:
 
 ```json
 {
-  "intent": "simulate|query|explain|plot|compare",
+  "intent": "simulate|query|explain|plot|compare|unknown",
   "body": "mars",
   "action": "orbit|transfer|lagrange|resonance|flyby|explain|list",
   "duration_days": 730,
@@ -140,12 +144,16 @@ Sends user input to Ollama with a strict system prompt; returns a JSON object:
 }
 ```
 
+### `ollama_client.py`
+The only code that calls Ollama. Raises `OllamaError` with `kind` `unavailable`, `model_missing`, `timeout` or
+`bad_response`.
+
 ### `physics_engine.py`
 Analytical Keplerian engine (no N-body):
 - Solves Kepler's equation using Newton–Raphson iteration
 - Computes elliptic trajectories at 500 sample points
 - Implements the Hohmann transfer $\Delta v$ equations
-- Returns base64-encoded matplotlib plots via `visualizer.py`
+- Speeds in AU/day and km/s; Δv in AU/yr and km/s
 
 ### `orbital_physics.py`
 Pure-math helper library (no external dependencies). Exported functions:
@@ -165,14 +173,14 @@ Matplotlib-based static plot generator. All figures are rendered to PNG and retu
 - Hohmann transfer diagrams
 
 ### `rebuild_balanced.py`
-One-time database builder. Drops and recreates the ChromaDB `orbital_dynamics` collection, then ingests all document types in priority order.
+Database builder. Fills a staging collection and swaps it in only when complete, so a failed build keeps the old database.
 
 ### `server_v2.js`
-Minimal Node.js HTTP server. Serves static frontend files from the workspace root directory on port 3000.
+Optional Node.js server for the two pages on port 3000. Serves only a fixed list of files, never the project folder.
 
 ### `api_server.py`
 Legacy chat-only FastAPI server (port 8001), predating `websocket_server.py`.
-Serves `/api/chat` for `index_v2.html` only — no simulation streaming. New
+Serves `/api/chat` for `index_v2.html` only, through the same `chat_service.py` — no simulation streaming. New
 work should go through `websocket_server.py`; this file is kept solely for
 `index_v2.html` backward compatibility.
 
@@ -184,30 +192,31 @@ work should go through `websocket_server.py`; this file is kept solely for
 
 **Location:** `./chroma_db/`  
 **Collection:** `orbital_dynamics`  
-**Total documents:** 1,226  
+**Total documents:** 1,236  
 **Embedding model:** ChromaDB default (all-MiniLM-L6-v2)
 
 | Type | Count | Source |
 |------|-------|--------|
-| Curated concepts | 28 | Hand-written (`rebuild_balanced.py`) |
+| Curated notes (27 concepts, 1 comet) | 28 | Hand-written (`knowledge_base.py`) |
 | Solar system planets | 8 | Hand-written |
 | Exoplanets | 500 | NASA Exoplanet Archive (`datasets/exoplanets.csv`) |
 | Asteroids | 100 | MPC / JPL (`datasets/asteroids.json`) |
 | Jupiter Trojans | 100 | MPC (`datasets/trojan.json`) |
-| Comets | ~490 | MPC (`datasets/comet.json`) |
+| Comets | 500 | MPC (`datasets/comet.json`) |
 
 Metadata schema per document:
 
 ```jsonc
 {
-  "source": "NASA | curated | MPC",
-  "type": "planet | concept | exoplanet | asteroid | trojan | comet"
+  "source": "name of the dataset file or curated notes",
+  "type": "planet | concept | exoplanet | asteroid | trojan | comet",
+  "title": "string"
 }
 ```
 
 ### Curated Concept Topics
 
-Kepler's three laws, Vis-Viva equation, Hohmann transfer, Lagrange points (L1–L5), Roche limit, orbital resonance, three-body problem, eccentricity, escape velocity, gravity assist, tidal locking, orbital perturbation, binary star systems, orbital inclination, semi-major axis, Halley's Comet.
+Kepler's three laws, Vis-Viva equation, Hohmann transfer, Lagrange points (L1–L5), Roche limit, orbital resonance, three-body problem, eccentricity, escape velocity, gravity assist, tidal locking, orbital perturbation, binary star systems, orbital inclination, semi-major axis, Halley's Comet, Hill sphere, barycentre, precession, Kozai–Lidov mechanism, synodic period, geostationary orbit, N-body integrators and others; the full list is `CONCEPTS` in `knowledge_base.py`.
 
 ---
 
@@ -233,7 +242,7 @@ $$r = \frac{a(1-e^2)}{1+e\cos\nu}$$
 
 Speed (Vis-Viva, converted to AU/day):
 
-$$v = \sqrt{GM\!\left(\frac{2}{r}-\frac{1}{a}\right)} \cdot \frac{365.25}{2\pi}$$
+$$v = \frac{1}{365.25}\sqrt{GM\!\left(\frac{2}{r}-\frac{1}{a}\right)}$$
 
 ### Hohmann Transfer
 
@@ -250,6 +259,12 @@ $$t_{transfer} = \pi\sqrt{\frac{(r_1+r_2)^3}{8GM}}$$
 All physics uses solar units: AU (length), years (time), solar masses (mass).  
 Gravitational constant: $G = 4\pi^2 \approx 39.48 \ \text{AU}^3\,\text{yr}^{-2}\,M_\odot^{-1}$
 
+REBOUND uses the Julian year and a value 4 × 10⁻⁵ different. Scenario builders use REBOUND's own value
+(`orbital_physics.G_REBOUND`), so that an orbit specified as circular is circular in the simulation.
+
+The Hohmann results cover the heliocentric leg between circular, coplanar orbits. They leave out escape from
+and capture by the planets.
+
 ---
 
 ## 6. AI & RAG Pipeline
@@ -258,47 +273,51 @@ Gravitational constant: $G = 4\pi^2 \approx 39.48 \ \text{AU}^3\,\text{yr}^{-2}\
 
 ```
 User message
-    │
     ▼
-is_orbital_query()  ──(false)──► "I specialise in orbital mechanics…"
-    │ (true)
+is_orbital_query()   ──(false)──► fixed reply, no model call
     ▼
-query_rag_multi()   ──► ChromaDB vector search (concepts + filtered types)
-    │
+retrieve()           dataset rows, planet notes, vector or keyword search
     ▼
-intent_parser()     ──► Ollama Llama 3.1 → structured JSON intent
-    │
+parse_intent()       rules first, model only when unclear
     ▼
-physics_engine / rebound_engine   (if intent == simulate / plot)
-    │
+physics_engine       orbit or transfer, if asked for ──► entry marked CALCULATED, plot
     ▼
-answer_with_rag()   ──► Ollama Llama 3.1 + RAG context → text answer
-    │
+nothing found? ──► says so, no model call
     ▼
-JSON response: { text, plot (base64), data, intent }
+answer_with_rag()    numbered entries only ──► text with [n] citations
+    ▼
+checks               citations of missing entries removed, unsupported numbers flagged
 ```
+
+Without Ollama the retrieved and calculated entries are returned as they are. `answer_type` tells the four
+cases apart: `ai`, `database`, `calculated`, `none`.
 
 ### LLM Configuration
 
 | Parameter | Value |
 |-----------|-------|
-| Model | `llama3.1` |
-| Endpoint | `http://localhost:11434/api/generate` |
-| Temperature (intent parser) | 0.1 |
-| Temperature (scenario generator) | default |
-| Max tokens (intent parser) | 500 |
-| Stream | false |
-| Timeout | 120 s |
+| Model | `llama3.1` (`ASTRO_MODEL`) |
+| Endpoint | `http://127.0.0.1:11434/api/generate` (`ASTRO_OLLAMA_URL`) |
+| Temperature | 0.1 |
+| Max tokens | 200 intent, 400 answer, 4000 scenario |
+| JSON mode | intent and scenario |
+| Timeout | 120 s (`ASTRO_OLLAMA_TIMEOUT`) |
+
+The v2.1 changes were tested with `qwen2.5-coder:7b`. Answers from Llama 3.1 were not tested.
 
 ### Scenario Generation Prompt
 
-The scenario generator uses a strict system prompt that instructs Llama 3.1 to return **only** a JSON object matching the REBOUND scenario schema. Critical invariant enforced in the prompt:
+The model returns a JSON object in the scenario schema below, with an `orbit` object in place of coordinates:
 
-$$v_{circular} = 2\pi\sqrt{\frac{M}{r}}$$
+```json
+{"name": "Planet b", "mass": 0.000003, "orbit": {"around": "Star", "a": 1.0, "e": 0.03, "inclination_deg": 0}}
+```
 
-where $M$ is central body mass in solar masses and $r$ is orbital radius in AU (numerically equal to $\sqrt{GM/r}$ in solar units since $G = 4\pi^2$).
+`around` may be a list of names, to orbit their barycentre. The body starts at periapsis with
 
-After generation, `scenario_validator.py` applies a secondary correction pass before the scenario reaches REBOUND.
+$$v = \sqrt{\frac{GM}{a}\cdot\frac{1+e}{1-e}}$$
+
+Flybys, collisions and free fall use explicit `x, y, vx, vy`.
 
 ---
 
@@ -320,7 +339,7 @@ After generation, `scenario_validator.py` applies a secondary correction pass be
 {
   "name": "string",
   "description": "string",
-  "units": "solar",            // AU / yr / Msun  (only supported value)
+  "units": "solar",            // AU / yr / Msun, or "normalized" (G = 1)
   "integrator": "ias15",
   "t_per_frame": 0.005,        // simulation years advanced per frame
   "scale": 180,                // AU → canvas pixels hint
@@ -331,7 +350,9 @@ After generation, `scenario_validator.py` applies a secondary correction pass be
       "x": 0.0,                // AU
       "y": 0.0,                // AU
       "vx": 0.0,               // AU/yr
-      "vy": 6.28,              // AU/yr
+      "vy": 6.28,              // AU/yr   (z and vz are optional)
+      "physical_radius": 0.0047,  // AU, optional; used for collisions
+      "gravity": true,         // false: feels gravity but exerts none
       "color": "#fff200",
       "radius": 15,            // canvas pixels
       "type": "star|planet|moon|comet|asteroid|blackhole|neutron|debris|spacecraft"
@@ -348,16 +369,18 @@ After generation, `scenario_validator.py` applies a secondary correction pass be
   "data": {
     "t": 1.23,                        // simulation time (years)
     "N": 4,                           // number of bodies
-    "energy_drift": -3.2e-10,         // (E - E₀) / E₀
+    "energy_drift": 3.2e-10,          // |E - E₀| / |E₀|, or null if not meaningful
+    "collision": false,               // bodies merged since the last frame
+    "events": [],                     // optional, e.g. burns, each with a "message"
     "bodies": [
-      { "name": "Sun",  "x": 0.0,  "y": 0.0,  "vx": 0.0, "vy": 0.0,
+      { "name": "Sun",  "x": 0.0, "y": 0.0, "z": 0.0, "vx": 0.0, "vy": 0.0, "vz": 0.0, "speed": 0.0,
         "mass": 1.0, "color": "#fff200", "radius": 15, "type": "star" }
     ]
   }
 }
 ```
 
-Energy drift is computed every frame as $(E - E_0) / E_0$ and included for integration quality monitoring in the client UI.
+Energy drift is an integration quality indicator. It says nothing about agreement with the real system.
 
 ---
 
@@ -370,12 +393,14 @@ Energy drift is computed every frame as $(E - E_0) / E_0$ and included for integ
 
 | Action | Required fields | Description |
 |--------|-----------------|-------------|
-| `start` | `prompt`, `fps`, `steps_per_frame` | Begin or restart simulation |
+| `start` | `prompt`; optional `fps` (1–60), `steps_per_frame` (1–100), `custom_bodies` | Begin or replace the simulation |
 | `pause` | — | Halt frame streaming |
 | `resume` | — | Continue streaming |
-| `reset` | — | Re-load initial scenario |
-| `stop` | — | Stop and clean up |
-| `set_speed` | `multiplier` | Scale physics steps per frame |
+| `reset` | — | Return to t = 0, paused; speed is kept |
+| `stop` | — | Stop, or cancel a scenario that is still being prepared |
+| `set_speed` | `multiplier` (0.01–100) | Scale simulated time per frame; applies to later scenarios too |
+| `get_elements` | — | Request orbital elements |
+| `get_accuracy` | — | Request the accuracy report; streaming continues meanwhile |
 
 Example:
 ```json
@@ -386,10 +411,15 @@ Example:
 
 | `type` | Description | Key fields |
 |--------|-------------|------------|
-| `scenario` | Sent once after scenario loads | `name`, `description`, `N`, `integrator`, `scale`, `bodies[]` |
-| `frame` | Sent every physics step | `t`, `N`, `bodies[]`, `energy_drift` |
+| `scenario` | Sent once after scenario loads | `name`, `description`, `N`, `integrator`, `scale`, `bodies_meta[]`, `units`, `data_source`, `notices[]`, `orbits[]`, `modifications[]` |
+| `frame` | Sent at the frame rate | `t`, `N`, `bodies[]`, `energy_drift`, `collision`, `events[]` |
+| `elements` | Orbital elements per body, with the `primary` it orbits | list |
+| `accuracy` | Accuracy report | `metrics`, `limitations`, … |
 | `status` | Human-readable progress message | `message` |
-| `error` | Error notification | `message` |
+| `error` | Error notification; the connection stays open | `message` |
+
+`data_source` is `{kind, label, epoch}` with kind `horizons`, `approximate`, `builtin`, `catalog`, `ai` or `editor`.
+Connections from web pages of other sites are refused (see `ASTRO_CORS_ORIGINS`).
 
 ---
 
@@ -400,7 +430,7 @@ Example:
 | File | Purpose |
 |------|---------|
 | `index_rebound.html` | Primary UI — simulation canvas + chat (default served at `/`) |
-| `index_v2.html` | Alternative chat-focused layout |
+| `index_v2.html` | Alternative chat-focused layout. Its animations run a simplified gravity loop in the browser with arbitrary units, not REBOUND |
 
 ### Design System
 
@@ -422,26 +452,30 @@ Example:
 
 ### Layout
 
-3-column CSS Grid (`280px | 1fr | 360px`) with a 52 px header row:
+`index_rebound.html`: two-column CSS Grid (`1fr | 400px`) with a 64 px header above the simulation. The chat
+column narrows below 1250 px; below 760 px everything stacks in one column.
 
 ```
-┌──────────────────────────────────────────────────────┐
-│                     HEADER (52px)                    │
-├────────────┬────────────────────────┬────────────────┤
-│  LEFT      │   CANVAS (simulation)  │  RIGHT         │
-│  Controls  │   Canvas API / WebGL   │  Chat panel    │
-│  Scenarios │                        │  RAG messages  │
-└────────────┴────────────────────────┴────────────────┘
+┌───────────────────────────────────┬────────────────┐
+│ HEADER: search, statistics (64px) │                │
+├───────────────────────────────────┤  Chat panel    │
+│ Controls, status                  │  sources,      │
+│ CANVAS (simulation) or plot       │  notes         │
+└───────────────────────────────────┴────────────────┘
 ```
 
 ### Canvas Renderer
 
 - HTML5 `<canvas>` with 2D context
 - Bodies rendered as filled circles with glow shadows
-- **Orbit trails**: ring buffer of past positions, faded by age
-- **Auto-scaling**: scale hint from scenario guides initial view; auto-zoom keeps all bodies within canvas
+- **Orbit trails**: separate layer that fades with time
+- **Camera**: centred on the centre of mass, scaled to the largest distance reached. Prograde motion is
+  anticlockwise (seen from ecliptic north)
+- **Distance scale**: logarithmic in radius when orbit sizes differ by more than 8×, otherwise true; the view
+  shows which, and the Scale button overrides it
 - **Z-ordering**: stars rendered first (behind planets)
-- **Velocity coloring**: body colour is mapped to speed relative to system mean — cool blue (slow) to hot white (fast)
+- **Velocity coloring** (C key): trails coloured by speed, blue (slow) to red (fast)
+- **3D view**: Three.js, loaded on first use with an integrity check; shows the simulated x, y, z
 
 ---
 
@@ -457,10 +491,15 @@ Request:
 Response:
 ```jsonc
 {
-  "text": "A Hohmann transfer is...",
+  "text": "A Hohmann transfer is... [1]",
   "plot": "<base64 PNG | null>",
   "data": { "semi_major_axis_au": 1.524, ... },
-  "intent": { "intent": "explain", "body": null, "action": "transfer", ... }
+  "intent": { "intent": "explain", "body": null, "action": "transfer", ... },
+  "sim_prompt": "string | null",          // set when the question asks for a simulation
+  "answer_type": "ai | database | calculated | none",
+  "model": "llama3.1 | null",
+  "sources": [ { "n": 1, "title": "...", "source": "...", "kind": "calculated | retrieved", "cited": true } ],
+  "notes": [ "assumptions and problems" ]
 }
 ```
 
@@ -471,17 +510,26 @@ Request:
 { "prompt": "simulate a hot Jupiter system", "frames_per_second": 30, "steps_per_frame": 2 }
 ```
 
-Response:
+`prompt` up to 2000 characters, `frames_per_second` 1–120, `steps_per_frame` 1–100; other values give 422.
+
+Response: `scenario`, `source`, `frames[]` (5 seconds, at most 300), `elements[]`, `data_source`, `notices[]`.
+400 with `error` if the scenario cannot be created.
+
+### `GET /api/health`
+
+Always 200 while the server runs:
 ```json
-{ "status": "started", "message": "Use WebSocket /ws/sim to receive frames" }
+{ "status": "online", "rebound": "5.1.1", "model": "llama3.1", "rag_docs": 1236,
+  "rag_ready": true, "ollama": true, "model_installed": true, "messages": [] }
 ```
 
-### `GET /api/status`
+### `GET /api/accuracy?years=0`
 
-Response:
-```json
-{ "status": "ok", "rag_docs": 1226, "ollama": "available" }
-```
+Loads the solar system from Horizons, integrates 0–1000 years, returns the accuracy report.
+
+### `GET /api/horizons`, `GET /api/examples`
+
+Current solar system as a scenario; example prompts.
 
 ---
 
@@ -489,22 +537,23 @@ Response:
 
 ### Prerequisites
 
-Pinned exact versions live in [`requirements.txt`](../requirements.txt) and
-[`.python-version`](../.python-version); `setup.sh` verifies all non-pip
-prerequisites before installing.
+Pinned exact versions live in [`requirements.txt`](requirements.txt) and
+[`.python-version`](.python-version); `setup.sh`
+(Linux, macOS) and `setup.ps1` (Windows) check the prerequisites before installing.
 
 | Dependency | Version (pinned) | Install |
 |------------|-------------------|---------|
-| Python | 3.13 (3.11+ should work) | system |
-| C compiler | any (gcc/clang) | `build-essential` (Debian/Ubuntu) / Xcode CLT (macOS) — required to build the `rebound` C extension |
-| Node.js | ≥ 18 (tested on 20) | system |
-| Ollama | latest | `ollama.com/download` |
+| Python | 3.13; test suite also run on 3.11 | system |
+| C compiler | any (gcc/clang) | `build-essential` (Debian/Ubuntu) / Xcode CLT (macOS) — only where `rebound` has no prebuilt package |
+| Node.js | ≥ 18, optional | system |
+| Ollama | latest, optional | `ollama.com/download` |
 | REBOUND | 5.1.1 | `requirements.txt` |
 | FastAPI | 0.141.1 | `requirements.txt` |
 | Uvicorn | 0.52.3 (`[standard]` extra, for WebSocket support) | `requirements.txt` |
 | ChromaDB | 1.5.9 | `requirements.txt` |
 | Pydantic | 2.13.4 | `requirements.txt` |
-| NumPy | 2.5.2 | `requirements.txt` |
+| tokenizers | < 1.0 (ChromaDB 1.5.9 fails with 1.0) | `requirements.txt` |
+| NumPy | 2.5.2 (2.4.3 on Python 3.11) | `requirements.txt` |
 | Matplotlib | 3.11.1 | `requirements.txt` |
 | Requests | 2.34.2 | `requirements.txt` |
 | Astroquery | 0.4.11 | `requirements.txt` |
@@ -512,29 +561,22 @@ prerequisites before installing.
 ### Setup Sequence
 
 ```bash
-# 1. One-command setup: venv + pinned Python deps + prerequisite checks
+# 1. venv, pinned Python packages, prerequisite checks (Windows: setup.ps1)
 ./setup.sh
 source .venv/bin/activate
 
-# 2. Pull LLM model (requires Ollama running)
+# 2. Pull LLM model (optional, requires Ollama running)
 ollama pull llama3.1
 
-# 3. Build vector database (one-time; drops & rebuilds collection)
+# 3. Build vector database (one-time)
 python rebuild_balanced.py
 
-# 4. Start simulation + API server (Terminal 1)
-uvicorn websocket_server:app --host 0.0.0.0 --port 8000
-
-# 5. Start frontend HTTP server (Terminal 2)
-node server_v2.js
-
-# 6. Open browser
-http://localhost:3000
+# 4. Start the server, then open http://localhost:8000
+python websocket_server.py
 ```
 
-CI (`.github/workflows/ci.yml`) installs `requirements.txt` and import-smoke-tests
-every module on each push, so environment drift is caught automatically rather
-than discovered at demo time.
+CI (`.github/workflows/ci.yml`) is configured to install the pinned packages on Linux and Windows,
+import every module, run the offline tests and build the database.
 
 ### Database Rebuild
 
@@ -545,7 +587,7 @@ python rebuild_balanced.py
 ```
 
 The script processes sources in this order:
-1. 28 hand-written concept/planet documents
+1. 36 hand-written notes (27 concepts, 8 planets, 1 comet)
 2. 500 exoplanets from `datasets/exoplanets.csv`
 3. 100 asteroids from `datasets/asteroids.json`
 4. 100 Jupiter Trojans from `datasets/trojan.json`
@@ -555,7 +597,8 @@ Total ingest time: ~30–90 seconds depending on hardware.
 
 ### Adding New Concepts
 
-Use `add_concept.py` to append a single document to the live collection without a full rebuild.
+Add the note to `CONCEPTS` in `knowledge_base.py`, then run `python add_concept.py`. It updates the existing
+collection without a full rebuild. `python add_concept.py id "text"` adds a note until the next rebuild.
 
 ---
 
@@ -578,14 +621,13 @@ Use `add_concept.py` to append a single document to the live collection without 
 ## 13. Validation & Benchmarks
 
 Full methodology, reproduction commands, and results live in
-[`VALIDATION.md`](../VALIDATION.md). Summary:
+[`VALIDATION.md`](VALIDATION.md). Summary:
 
 - **`tests/`** — pytest suite covering closed-form physics (Kepler, vis-viva,
   Hohmann Δv vs textbook values), REBOUND energy/momentum conservation, and
-  the `orbital_accuracy.py` scoring modes, including a regression check that
+  the `orbital_accuracy.py` metrics, scenarios, chat, servers and pages, including a regression check that
   a poorly-suited integrator scores measurably worse than `ias15` on the same
-  orbit. Offline tests run in CI on every push (`pytest -m "not network"`,
-  ~0.5s); Horizons-dependent ground-truth tests run best-effort
+  orbit. Offline tests run in CI on every push (`pytest -m "not network"`); Horizons-dependent ground-truth tests run best-effort
   (`pytest -m network`).
 - **`benchmarks/integrator_comparison.py`** — deterministic, offline
   benchmark integrating a 9-body Sun+planets system under `ias15`, `whfast`,
