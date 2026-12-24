@@ -251,9 +251,62 @@ def test_comparable_masses_have_no_main_body(tmp_path):
 
 
 @pytest.mark.parametrize("button, setting", [
-    ("btn-trail", "simState.showTrails"), ("btn-lbl", "simState.showLabels"), ("btn-glow", "simState.showGlow"),
+    ("btn-orbits", "simState.showOrbits"), ("btn-trail", "simState.showTrails"), ("btn-lbl", "simState.showLabels"), ("btn-glow", "simState.showGlow"),
     ("btn-speed-colors", "trailColorMode")])
 def test_display_menu_switches_show_their_state(tmp_path, button, setting):
     got = play(f"""var b = page.$('{button}'), was = page.js('{setting}'); b.fire('click');
         page.result = [was, page.js('{setting}'), String(b.getAttribute('aria-pressed'))]""", tmp_path)["result"]
     assert got[1] is (not got[0]) and got[2] == str(got[1]).lower()
+
+
+# ── Orbit lines: only where one mass dominates and the orbit is closed ──
+
+SUN = "{name: 'Sun', type: 'star', mass: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0}"
+CIRCULAR = 2 * 3.141592653589793
+
+
+def body(name, mass, x, vy, y=0, vx=0, vz=0):
+    return f"{{name: '{name}', type: 'planet', mass: {mass}, x: {x}, y: {y}, z: 0, vx: {vx}, vy: {vy}, vz: {vz}}}"
+
+
+@pytest.mark.parametrize("bodies, drawn", [
+    ([SUN, body("Earth", 3e-6, 1, CIRCULAR), body("Jupiter", 9.5e-4, 5.2, CIRCULAR / 5.2 ** 0.5)], ["Earth", "Jupiter"]),
+    ([SUN, body("Second star", 0.5, 1, CIRCULAR * 1.2)], []),                                        # no mass dominates
+    ([SUN, body("Comet", 1e-12, 1, CIRCULAR * 1.5)], []),                                            # faster than escape speed
+    ([SUN, body("Rock", 1e-9, 1, 0.1)], []),                                                         # falls almost straight in
+    ([SUN, body("Earth", 3e-6, 1, CIRCULAR), body("Moon", 3.7e-8, 1.00257, CIRCULAR + 0.215)], ["Earth"]),   # held by Earth
+    ([body("A", 0, 1, 1), body("B", 0, 2, 1)], []),
+])
+def test_orbit_lines_are_drawn_only_where_they_are_true(tmp_path, bodies, drawn):
+    assert evaluate(f"Object.keys(orbitLines([{', '.join(bodies)}], 'solar'))", tmp_path) == drawn
+
+
+def test_an_orbit_line_has_the_right_shape_and_passes_through_the_body(tmp_path):
+    # At perihelion 0.8 AU with e = 0.2: a = 1 AU, aphelion 1.2 AU, tilted by 30 degrees
+    speed = CIRCULAR * ((1 + 0.2) / (1 - 0.2)) ** 0.5
+    planet = body("P", 0, 0.8, speed * 0.75 ** 0.5, vz=speed * 0.5)
+    points = evaluate(f"orbitLines([{SUN}, {planet}], 'solar').P.map(p => [p.x, p.y, p.z])", tmp_path)
+    distances = [sum(c * c for c in p) ** 0.5 for p in points]
+    assert points[0] == pytest.approx([0.8, 0, 0], abs=1e-6)
+    assert min(distances) == pytest.approx(0.8, abs=1e-6) and max(distances) == pytest.approx(1.2, abs=1e-6)
+    assert max(p[2] for p in points) / max(p[1] for p in points) == pytest.approx(3 ** -0.5, abs=1e-6)
+
+
+def test_a_heavy_moon_and_its_planet_share_a_centre_of_mass(tmp_path):
+    # Mass ratio 0.015 on a circle of radius 1: both circle a point 0.015/1.015 from the main body
+    moon = body("M", 0.015, 1, (4 * 3.141592653589793 ** 2 * 1.015) ** 0.5)
+    points = evaluate(f"orbitLines([{SUN}, {moon}], 'solar').M.map(p => [p.x, p.y])", tmp_path)
+    centre = 0.015 / 1.015
+    assert all(((x - centre) ** 2 + y ** 2) ** 0.5 == pytest.approx(1 / 1.015, abs=1e-6) for x, y in points)
+
+
+def test_labels_do_not_cover_each_other(tmp_path):
+    boxes = evaluate("placeLabels([0, 1, 2].map(i => ({name: 'b' + i, x: 200 + 12 * i, y: 200, r: 4, w: 50})), 800, 600)", tmp_path)
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            assert a["x"] + a["w"] <= b["x"] or b["x"] + b["w"] <= a["x"] or a["y"] + a["h"] <= b["y"] or b["y"] + b["h"] <= a["y"]
+
+
+def test_natural_colours_change_the_drawing_and_not_the_data(tmp_path):
+    got = evaluate("(() => { var b = {name: 'Earth', color: '#4fffb0'}; return [bodyColor(b), b.color, bodyColor({name: 'X', color: '#123456'})]; })()", tmp_path)
+    assert got == ["#6fa8dc", "#4fffb0", "#123456"]

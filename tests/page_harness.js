@@ -3,7 +3,8 @@
 const fs = require('fs');
 const vm = require('vm');
 
-const drawing = new Proxy(function () {}, { get: () => drawing, set: () => true, apply: () => drawing });
+const measureText = (text) => ({ width: 7 * text.length });
+const drawing = new Proxy(function () {}, { get: (_, key) => (key === 'measureText' ? measureText : drawing), set: () => true, apply: () => drawing });
 
 function element() {
   const el = {

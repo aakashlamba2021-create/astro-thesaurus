@@ -1829,13 +1829,14 @@
           <button class="btn icon" id="btn-display" aria-expanded="false" aria-controls="display-menu">Display</button>
         </div>
         <div class="popover" id="display-menu" hidden>
+          <button class="btn" id="btn-orbits" title="The orbit each body would follow around the main mass alone, updated all the time">Orbit lines</button>
           <button class="btn" id="btn-trail">Trails</button>
           <button class="btn" id="btn-lbl">Labels</button>
           <button class="btn" id="btn-glow">Glow</button>
           <button class="btn" id="btn-speed-colors" aria-pressed="false" title="Colour the trails by speed, from blue (slow) to red (fast)">Colour trails by speed</button>
           <label class="slider">Trail length
-            <input type="range" id="trl-sl" aria-label="Trail length" min="1" max="10" value="4">
-            <span class="sl-val" id="trl-v">Med</span>
+            <input type="range" id="trl-sl" aria-label="Trail length" min="1" max="10" value="6">
+            <span class="sl-val" id="trl-v">Medium</span>
           </label>
           <div class="shortcuts" aria-label="Keyboard shortcuts">
             <kbd>Space</kbd><span>Pause</span><kbd>R</kbd><span>Reset</span>
@@ -2004,8 +2005,8 @@
 
     var ws = null;
     var simState = {
-      playing: false, showTrails: true, showGlow: true, showLabels: true,
-      trailAlpha: 0.12, speedMult: 1, currentBodies: [], scenarioName: '',
+      playing: false, showTrails: true, showGlow: true, showLabels: true, showOrbits: true,
+      trailLength: 6, speedMult: 1, currentBodies: [], scenarioName: '',
       units: 'solar', epoch: null, lastFrame: null,
       scaleMode: 'auto'   // 'auto' | 'linear' | 'log'
     };
@@ -2015,13 +2016,7 @@
     var canvas = document.getElementById('sim-canvas'), ctx = canvas.getContext('2d');
     var SPACE = '#07090d';
     var viewW = 0, viewH = 0;     // canvas size in CSS pixels
-    // Only the trails fade over several frames. They have their own layer, so
-    // labels do not smear and glows do not add up from frame to frame.
-    var trailLayer = document.createElement('canvas'), tctx = trailLayer.getContext('2d'), trailPrev = {};
-    function clearTrailLayer() {
-      trailPrev = {};
-      tctx.clearRect(0, 0, viewW, viewH);
-    }
+    var starLayer = document.createElement('canvas');
     function resizeCanvas() {
       var w = document.getElementById('canvas-wrap');
       if (!w.offsetWidth) return;                       // hidden behind another view
@@ -2029,17 +2024,37 @@
       viewW = w.offsetWidth; viewH = w.offsetHeight;
       canvas.width = Math.round(viewW * dpr); canvas.height = Math.round(viewH * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      trailLayer.width = canvas.width; trailLayer.height = canvas.height;
-      tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawStars(dpr);
       if (mode3D) resize3D(); else redraw();
     }
 
-    // Repaint the current frame without trails left over from an older view
+    // Paint the current frame again, for example after a display setting changed
     function redraw() {
-      clearTrailLayer();
+      drawBackground();
+      if (simState.lastFrame) drawFrame(simState.lastFrame);
+    }
+
+    function refreshView() {
+      if (mode3D) sync3DBodies(simState.currentBodies); else redraw();
+    }
+
+    // Faint stars, drawn once per canvas size. They are decoration, not a sky map
+    function drawStars(dpr) {
+      starLayer.width = canvas.width; starLayer.height = canvas.height;
+      var c = starLayer.getContext('2d'), seed = 7;
+      var random = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      for (var i = 0, n = viewW * viewH / 5200; i < n; i++) {
+        c.fillStyle = 'rgba(205,215,235,' + (0.08 + 0.38 * Math.pow(random(), 3)).toFixed(3) + ')';
+        var size = random() < 0.12 ? 1.5 : 1;
+        c.fillRect(random() * viewW, random() * viewH, size, size);
+      }
+    }
+
+    function drawBackground() {
       ctx.fillStyle = SPACE;
       ctx.fillRect(0, 0, viewW, viewH);
-      if (simState.lastFrame) drawFrame(simState.lastFrame);
+      if (starLayer.width) ctx.drawImage(starLayer, 0, 0, viewW, viewH);
     }
 
     // ── VIEW TOGGLE ──────────────────────────────────────────────
@@ -2203,7 +2218,6 @@
     }
 
     // ── RENDER ───────────────────────────────────────────────────
-    var TYPE_GLOW = { star: 3.5, giant: 4.5, blackhole: 7, neutron: 6, dwarf: 3, planet: 2.8, debris: 1.5, asteroid: 1.5, moon: 2.5, comet: 4, spacecraft: 2 };
     function hexRgb(h) {
       h = String(h).replace('#', ''); if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
       if (!/^[0-9a-f]{6}$/i.test(h)) return '170,170,170';
@@ -2238,14 +2252,13 @@
       if (!(far > 0)) far = 1;
       var first = cam.fit === 0, was = cam.log;
       if (first) cam.fit = far;
-      else if (far > cam.fit) { cam.fit = far * 1.05; trailPrev = {}; }
-      else if (far < cam.fit * 0.25) { cam.fit = far * 1.5; clearTrailLayer(); }     // e.g. after a merger
+      else if (far > cam.fit) cam.fit = far * 1.05;
+      else if (far < cam.fit * 0.25) cam.fit = far * 1.5;     // e.g. after a merger
       if (simState.scaleMode !== 'auto') cam.log = simState.scaleMode === 'log';
       else if (first) cam.log = far / near > 8;
       else if (!cam.log) cam.log = far / near > 25;
       if (first || was !== cam.log) {
         document.getElementById('hud-scale').textContent = cam.log ? 'Distances on a log scale' : 'True distances';
-        clearTrailLayer();
       }
     }
 
@@ -2287,71 +2300,200 @@
       updateBodies();
     }
 
-    function updateTrailLayer(bodies) {
-      tctx.globalCompositeOperation = 'destination-out';
-      tctx.fillStyle = 'rgba(0,0,0,' + simState.trailAlpha + ')';
-      tctx.fillRect(0, 0, viewW, viewH);
-      tctx.globalCompositeOperation = 'source-over';
-      tctx.lineCap = 'round';
-      bodies.forEach(function (b) {
-        var to = toPixel(b), from = trailPrev[b.name] || to;
-        tctx.strokeStyle = 'rgba(' + hexRgb(bodyColor(b)) + ',0.55)';
-        tctx.lineWidth = Math.max(1.5, Math.min(b.radius || 5, 9) * 0.8);
-        tctx.beginPath(); tctx.moveTo(from.px, from.py); tctx.lineTo(to.px, to.py); tctx.stroke();
-        trailPrev[b.name] = to;
+    // ── ORBIT LINES ──────────────────────────────────────────────
+    // The ellipse a body would follow if only the main body pulled on it, from its current position and speed.
+    // It is drawn only where that is a fair description: one mass dominates, the orbit is closed, and no heavier
+    // neighbour holds the body. Everywhere else the trail alone shows the motion.
+    var ORBIT_POINTS = 144, MAX_NAMED = 24;
+
+    function dominantBody(bodies) {
+      var total = 0, main = null;
+      bodies.forEach(function (b) { total += b.mass; if (!main || b.mass > main.mass) main = b; });
+      return main && main.mass > 0 && main.mass >= 50 * (total - main.mass) ? main : null;
+    }
+
+    function offset(b, c) { return [b.x - c.x, b.y - c.y, (b.z || 0) - (c.z || 0)]; }
+
+    function heldByNeighbour(b, main, bodies) {
+      return bodies.some(function (o) {
+        if (o === b || o === main || o.mass <= b.mass) return false;
+        var hill = Math.hypot.apply(null, offset(o, main)) * Math.cbrt(o.mass / (3 * main.mass));
+        return Math.hypot.apply(null, offset(b, o)) < 3 * hill;
       });
     }
 
-    function drawFrame(data) {
-      var W = viewW, H = viewH, bodies = data.bodies || [];
-      ctx.fillStyle = SPACE;
-      ctx.fillRect(0, 0, W, H);
-      if (simState.showTrails && trailColorMode) drawSpeedTrails();
-      else if (simState.showTrails) {
-        updateTrailLayer(bodies);
-        ctx.drawImage(trailLayer, 0, 0, W, H);
+    // Returns { e, points } in world coordinates, or null when the orbit is not closed
+    function orbitEllipse(b, main, G) {
+      var mu = G * (main.mass + b.mass), p = offset(b, main), v = [b.vx - main.vx, b.vy - main.vy, (b.vz || 0) - (main.vz || 0)];
+      var cross = function (a, c) { return [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]]; };
+      var dist = Math.hypot(p[0], p[1], p[2]), a = 1 / (2 / dist - (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) / mu);
+      if (!(a > 0) || !isFinite(a)) return null;
+      var h = cross(p, v), size = Math.hypot(h[0], h[1], h[2]), ev = cross(v, h).map(function (x, i) { return x / mu - p[i] / dist; });
+      var e = Math.hypot(ev[0], ev[1], ev[2]);
+      if (!(size > 0) || e > 0.98) return null;
+      var major = e > 1e-6 ? ev.map(function (x) { return x / e; }) : p.map(function (x) { return x / dist; });
+      var minor = cross(h, major).map(function (x) { return x / size * a * Math.sqrt(1 - e * e); }), points = [];
+      // Both move around their common centre of mass, which matters for a heavy moon
+      var share = main.mass / (main.mass + b.mass), rest = 1 - share, cx = main.x + p[0] * rest, cy = main.y + p[1] * rest, cz = (main.z || 0) + p[2] * rest;
+      for (var i = 0; i < ORBIT_POINTS; i++) {
+        var angle = 2 * Math.PI * i / ORBIT_POINTS, c = a * (Math.cos(angle) - e) * share, s = Math.sin(angle) * share;
+        points.push({ x: cx + major[0] * c + minor[0] * s, y: cy + major[1] * c + minor[1] * s, z: cz + major[2] * c + minor[2] * s });
       }
+      return { e: e, points: points };
+    }
 
-      // Z-ORDER FIX: Render stars first (background), then planets by distance
-      var sortedBodies = bodies.slice().sort(function (a, b) {
-        // Stars always in back
-        if (a.type === 'star' && b.type !== 'star') return -1;
-        if (b.type === 'star' && a.type !== 'star') return 1;
-        // Render farther bodies first (they go behind)
-        var distA = a.x * a.x + a.y * a.y;
-        var distB = b.x * b.x + b.y * b.y;
-        return distB - distA;
+    // { name: points } for every body whose orbit line may be drawn
+    function orbitLines(bodies, units) {
+      var main = bodies.length <= MAX_NAMED ? dominantBody(bodies) : null, out = {};
+      if (!main) return out;
+      bodies.forEach(function (b) {
+        if (b === main || heldByNeighbour(b, main, bodies)) return;
+        var orbit = orbitEllipse(b, main, units === 'solar' ? 4 * Math.PI * Math.PI : 1);
+        if (orbit) out[b.name] = orbit.points;
       });
+      return out;
+    }
 
-      sortedBodies.forEach(function (b) {
-        var _p = toPixel(b); var px = _p.px, py = _p.py; var r = b.radius || 5;
-        var rgb = hexRgb(bodyColor(b)), gm = TYPE_GLOW[b.type] || 3;
-        if (simState.showGlow) {
-          var g1 = ctx.createRadialGradient(px, py, 0, px, py, r * gm * 3);
-          g1.addColorStop(0, 'rgba(' + rgb + ',0.22)'); g1.addColorStop(1, 'rgba(' + rgb + ',0)');
-          ctx.beginPath(); ctx.arc(px, py, r * gm * 3, 0, Math.PI * 2); ctx.fillStyle = g1; ctx.fill();
-          var g2 = ctx.createRadialGradient(px, py, 0, px, py, r * gm);
-          g2.addColorStop(0, 'rgba(' + rgb + ',0.60)'); g2.addColorStop(0.5, 'rgba(' + rgb + ',0.18)'); g2.addColorStop(1, 'rgba(' + rgb + ',0)');
-          ctx.beginPath(); ctx.arc(px, py, r * gm, 0, Math.PI * 2); ctx.fillStyle = g2; ctx.fill();
-        }
-        ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fillStyle = 'rgb(' + rgb + ')'; ctx.fill();
-        if (r > 4 && simState.showGlow) {
-          var gs = ctx.createRadialGradient(px - r * .3, py - r * .3, 0, px, py, r);
-          gs.addColorStop(0, 'rgba(255,255,255,0.38)'); gs.addColorStop(0.5, 'rgba(255,255,255,0.08)'); gs.addColorStop(1, 'rgba(255,255,255,0)');
-          ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fillStyle = gs; ctx.fill();
-        }
-        if (b.type === 'blackhole') {
-          [1.8, 2.5, 3.4].forEach(function (m, i) {
-            ctx.beginPath(); ctx.arc(px, py, r * m, 0, Math.PI * 2);
-            ctx.strokeStyle = 'rgba(' + rgb + ',' + (0.44 - i * 0.12) + ')'; ctx.lineWidth = 1.5 - i * 0.35; ctx.stroke();
-          });
-        }
-        if (simState.showLabels && bodies.length <= 24) {
-          ctx.font = '500 12px "IBM Plex Sans", sans-serif';
-          ctx.fillStyle = 'rgba(180,210,255,0.6)';
-          ctx.fillText(b.name, px + r + 4, py + 3);
-        }
+    function drawOrbitLines(bodies) {
+      var lines = orbitLines(bodies, simState.units);
+      bodies.forEach(function (b) {
+        if (!lines[b.name]) return;
+        var on = b.name === selectedBody;
+        ctx.beginPath();
+        lines[b.name].forEach(function (p, i) { var q = toPixel(p); if (i) ctx.lineTo(q.px, q.py); else ctx.moveTo(q.px, q.py); });
+        ctx.closePath();
+        ctx.strokeStyle = 'rgba(' + hexRgb(bodyColor(b)) + ',' + (on ? 0.75 : 0.32) + ')';
+        ctx.lineWidth = on ? 1.5 : 1;
+        ctx.stroke();
       });
+    }
+
+    // ── BODIES ───────────────────────────────────────────────────
+    function drawnRadius(b) { return Math.max(2.5, (b.radius || 5) * 0.62); }
+    function isBright(b) { return b.type === 'star' || b.type === 'giant' || b.type === 'neutron' || b.type === 'dwarf'; }
+
+    function halo(x, y, size, rgb, strength) {
+      var g = ctx.createRadialGradient(x, y, 0, x, y, size);
+      g.addColorStop(0, 'rgba(' + rgb + ',' + strength + ')'); g.addColorStop(0.35, 'rgba(' + rgb + ',' + strength * 0.3 + ')');
+      g.addColorStop(1, 'rgba(' + rgb + ',0)');
+      ctx.fillStyle = g; ctx.fillRect(x - size, y - size, 2 * size, 2 * size);
+    }
+
+    function drawRing(x, y, r, rgb, from) {
+      ctx.beginPath(); ctx.ellipse(x, y, r * 2, r * 0.62, -0.35, from, from + Math.PI);
+      ctx.strokeStyle = 'rgba(' + rgb + ',0.62)'; ctx.lineWidth = r * 0.38; ctx.stroke();
+    }
+
+    // light: canvas position of the star that lights the body, or null
+    function drawBody(b, at, light) {
+      var x = at.px, y = at.py, r = drawnRadius(b), rgb = hexRgb(bodyColor(b)), fill;
+      if (simState.showGlow) halo(x, y, r * (isBright(b) ? 6 : 2.8), rgb, isBright(b) ? 0.5 : 0.28);
+      if (b.name === 'Saturn') drawRing(x, y, r, rgb, Math.PI);
+      if (isBright(b)) {
+        fill = ctx.createRadialGradient(x, y, 0, x, y, r);
+        fill.addColorStop(0, '#fffaf0'); fill.addColorStop(0.45, 'rgb(' + rgb + ')'); fill.addColorStop(1, 'rgb(' + rgb + ')');
+      } else if (b.type === 'blackhole') fill = '#000';
+      else {
+        var dx = light ? light.px - x : -1, dy = light ? light.py - y : -1, d = Math.hypot(dx, dy) || 1, lx = x + dx / d * r * 0.6, ly = y + dy / d * r * 0.6;
+        fill = ctx.createRadialGradient(lx, ly, 0, lx, ly, r * 1.75);
+        fill.addColorStop(0, 'rgb(' + rgb.split(',').map(function (c) { return Math.round(+c + (255 - c) * 0.35); }).join(',') + ')');
+        fill.addColorStop(0.45, 'rgb(' + rgb + ')');
+        fill.addColorStop(1, 'rgb(' + rgb.split(',').map(function (c) { return Math.round(c * 0.32); }).join(',') + ')');
+      }
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill();
+      if (b.name === 'Saturn') drawRing(x, y, r, rgb, 0);
+      if (b.type === 'blackhole') {
+        [1.15, 1.7, 2.4].forEach(function (m, i) {
+          ctx.beginPath(); ctx.arc(x, y, r * m, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(' + rgb + ',' + (0.85 - i * 0.3) + ')'; ctx.lineWidth = 1.8 - i * 0.4; ctx.stroke();
+        });
+      }
+      if (b.name === selectedBody) {
+        ctx.beginPath(); ctx.arc(x, y, r * (b.name === 'Saturn' ? 2.2 : 1) + 5, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(236,238,241,0.6)'; ctx.lineWidth = 1; ctx.stroke();
+      }
+    }
+
+    // ── LABELS ───────────────────────────────────────────────────
+    // Each name takes the first free place beside its body, and keeps it while it stays free
+    var labelPlace = {}, labelWidth = {};
+    function placeLabels(items, W, H) {
+      var taken = [], hits = function (a) {
+        return taken.reduce(function (n, t) {
+          return n + (t.own !== a.own && a.x < t.x + t.w && a.x + a.w > t.x && a.y < t.y + t.h && a.y + a.h > t.y ? (t.own === undefined ? 2 : 1) : 0);
+        }, 0) + (a.x < 4 || a.y < 4 || a.x + a.w > W - 4 || a.y + a.h > H - 4 ? 3 : 0);
+      };
+      items.forEach(function (it) { taken.push({ x: it.x - it.r, y: it.y - it.r, w: 2 * it.r, h: 2 * it.r, own: it.name }); });
+      return items.map(function (it) {
+        var gap = it.r + 6, spots = [[gap, -8], [-gap - it.w, -8], [-it.w / 2, gap - 2], [-it.w / 2, -gap - 14], [gap * 0.7, gap * 0.5], [gap * 0.7, -gap * 0.5 - 16]];
+        var box = function (i) { return { x: it.x + spots[i][0], y: it.y + spots[i][1], w: it.w, h: 16, own: it.name }; };
+        var best = labelPlace[it.name] || 0, least = hits(box(best));
+        for (var i = 0; i < spots.length && least > 0; i++) { var n = hits(box(i)); if (n < least) { least = n; best = i; } }
+        labelPlace[it.name] = best;
+        var got = box(best); taken.push({ x: got.x, y: got.y, w: got.w, h: got.h });
+        return got;
+      });
+    }
+
+    function drawLabels(bodies, places) {
+      ctx.font = '500 13px "IBM Plex Sans", sans-serif'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+      var items = bodies.map(function (b, i) {
+        if (!labelWidth[b.name]) labelWidth[b.name] = ctx.measureText(b.name).width;
+        return { name: b.name, x: places[i].px, y: places[i].py, r: drawnRadius(b) * (b.name === 'Saturn' ? 2 : 1), w: labelWidth[b.name] };
+      }).sort(function (a, b) { return (b.name === selectedBody) - (a.name === selectedBody) || b.r - a.r; });
+      placeLabels(items, viewW, viewH).forEach(function (box, i) {
+        ctx.strokeStyle = 'rgba(7,9,13,0.85)'; ctx.lineWidth = 4;
+        ctx.strokeText(items[i].name, box.x, box.y + 8);
+        ctx.fillStyle = items[i].name === selectedBody ? '#ffffff' : '#c3c9d3';
+        ctx.fillText(items[i].name, box.x, box.y + 8);
+      });
+      ctx.textBaseline = 'alphabetic';
+    }
+
+    // Distances from the centre of the view, needed most where they are drawn on a log scale
+    function rulerTicks(reach) {
+      var out = [];
+      if (!cam.log) out = niceTicks(0, cam.fit, 3).values;
+      else for (var power = Math.floor(Math.log10(cam.fit)) - 4; power <= Math.log10(cam.fit); power++) {
+        [1, 3].forEach(function (m) { out.push(+(m * Math.pow(10, power)).toPrecision(2)); });
+      }
+      var last = reach + 34;
+      return out.filter(function (d) { return d > 0 && d <= cam.fit * 1.001; }).reverse().filter(function (d) {
+        var x = radialFraction(d) * reach;                 // from the outside in, so the largest distance is always named
+        if (last - x < 34 || x < 20) return false;
+        last = x; return true;
+      }).reverse();
+    }
+
+    function drawRuler() {
+      var reach = Math.min(viewW, viewH) * 0.42, x0 = viewW / 2, y = viewH - 26, ticks = rulerTicks(reach);
+      if (!ticks.length || viewH < 260) return;
+      ctx.strokeStyle = 'rgba(174,181,192,0.5)'; ctx.fillStyle = '#8a92a0'; ctx.lineWidth = 1;
+      ctx.font = '12px "IBM Plex Sans Condensed", sans-serif'; ctx.textAlign = 'center';
+      ctx.beginPath(); ctx.moveTo(x0, y + 0.5); ctx.lineTo(x0 + radialFraction(ticks[ticks.length - 1]) * reach, y + 0.5);
+      [0].concat(ticks).forEach(function (d) {
+        var x = Math.round(x0 + (d ? radialFraction(d) * reach : 0)) + 0.5;
+        ctx.moveTo(x, y - 4); ctx.lineTo(x, y + 4);
+        ctx.fillText(String(d) + (d === ticks[ticks.length - 1] && simState.units === 'solar' ? ' AU' : ''), x, y + 18);
+      });
+      ctx.stroke(); ctx.textAlign = 'left';
+    }
+
+    function drawFrame(data) {
+      var bodies = data.bodies || [];
+      drawBackground();
+      if (!bodies.length) return;
+      var places = bodies.map(toPixel), light = null;
+      bodies.forEach(function (b, i) { if (isBright(b) && (!light || b.mass > light.mass)) light = { mass: b.mass, px: places[i].px, py: places[i].py }; });
+      drawRuler();
+      if (simState.showOrbits) drawOrbitLines(bodies);
+      if (simState.showTrails) drawTrails();
+      // Stars first, then the outer bodies before the inner ones
+      bodies.map(function (b, i) { return i; }).sort(function (i, k) {
+        var a = bodies[i], b = bodies[k];
+        return isBright(b) - isBright(a) || (b.x * b.x + b.y * b.y) - (a.x * a.x + a.y * a.y);
+      }).forEach(function (i) { drawBody(bodies[i], places[i], light); });
+      if (simState.showLabels && bodies.length <= MAX_NAMED) drawLabels(bodies, places);
     }
 
     // ── SIM CONTROLS ─────────────────────────────────────────────
@@ -2391,8 +2533,7 @@
       if (!wsSend({ action: 'reset' })) return;
       setPlaying(false);
       resetView();
-      ctx.fillStyle = SPACE;
-      ctx.fillRect(0, 0, viewW, viewH);
+      drawBackground();
     });
     function wireToggle(id, key) {
       var btn = document.getElementById(id);
@@ -2400,9 +2541,10 @@
       btn.addEventListener('click', function () {
         simState[key] = !simState[key];
         btn.setAttribute('aria-pressed', simState[key]);
-        if (!mode3D) redraw();
+        refreshView();
       });
     }
+    wireToggle('btn-orbits', 'showOrbits');
     wireToggle('btn-trail', 'showTrails');
     wireToggle('btn-glow', 'showGlow');
     wireToggle('btn-lbl', 'showLabels');
@@ -2422,7 +2564,7 @@
       simState.scaleMode = next;
       this.textContent = 'Scale: ' + { auto: 'auto', linear: 'true', log: 'log' }[next];
       if (next === 'auto') cam.fit = 0;               // decide again
-      if (simState.lastFrame) { updateCamera(simState.lastFrame.bodies || []); mode3D ? sync3DBodies(simState.lastFrame.bodies) : redraw(); }
+      if (simState.lastFrame) { updateCamera(simState.lastFrame.bodies || []); refreshView(); }
     });
     document.getElementById('spd-sl').addEventListener('input', function () {
       simState.speedMult = parseInt(this.value);
@@ -2431,9 +2573,9 @@
     });
     document.getElementById('trl-sl').addEventListener('input', function () {
       var v = parseInt(this.value);
-      var labels = ['', 'V.Long', 'Long', 'Long', 'Med', 'Med', 'Short', 'Short', 'Fast', 'V.Fast', 'Inst'];
-      simState.trailAlpha = v * 0.025 + 0.015;
-      document.getElementById('trl-v').textContent = labels[v];
+      simState.trailLength = v;
+      document.getElementById('trl-v').textContent = v < 4 ? 'Short' : v < 8 ? 'Medium' : 'Long';
+      refreshView();
     });
 
 
@@ -2866,26 +3008,27 @@
 
     // ================================================================
     // FEATURE: SPEED-COLORED TRAILS
-    // Store last 80 positions per body with speed for color mapping
+    // The newest positions of every body, with its speed there
     // ================================================================
     var trailStore = {};   // { bodyName: [{x,y,speed}, ...] }
-    var TRAIL_LEN = 80;
+    var TRAIL_LEN = 360;
     var trailColorMode = false;  // toggle: false = body color, true = speed heatmap
 
-    function speedToColor(speed, maxSpeed) {
-      // Map 0..1 (normalised speed) to blue->cyan->green->yellow->red
-      var t = Math.min(speed / (maxSpeed || 1), 1);
-      var r, g, b;
-      if (t < 0.25) { r = 0; g = Math.round(t * 4 * 255); b = 255; }
-      else if (t < 0.5) { r = 0; g = 255; b = Math.round((1 - (t - 0.25) * 4) * 255); }
-      else if (t < 0.75) { r = Math.round((t - 0.5) * 4 * 255); g = 255; b = 0; }
-      else { r = 255; g = Math.round((1 - (t - 0.75) * 4) * 255); b = 0; }
-      return 'rgb(' + r + ',' + g + ',' + b + ')';
+    // Blue for the slowest, through grey, to red for the fastest
+    var SPEED_COLORS = [[74, 127, 224], [205, 208, 212], [240, 112, 90]];
+    function speedRgb(share) {
+      var t = Math.max(0, Math.min(share || 0, 1)) * 2, i = t < 1 ? 0 : 1;
+      return SPEED_COLORS[i].map(function (c, k) { return Math.round(c + (SPEED_COLORS[i + 1][k] - c) * (t - i)); });
     }
 
     function clearTrails() {
-      clearTrailLayer();
-      trailStore = {}; threeTrailPts = {}; energyHistory = [];
+      trailStore = {}; energyHistory = []; labelPlace = {};
+    }
+
+    // The newest part of a trail, as long as the Trail length setting says
+    function trailOf(key) {
+      var most = Math.min(TRAIL_LEN, 15000 / Object.keys(trailStore).length);
+      return (trailStore[key] || []).slice(-Math.max(4, Math.round(most * Math.pow(simState.trailLength / 10, 1.6))));
     }
 
     function updateTrailStore(bodies) {
@@ -2906,26 +3049,21 @@
       });
     }
 
-    function drawSpeedTrails() {
-      Object.keys(trailStore).forEach(function (key) {
-        var pts = trailStore[key];
-        if (pts.length < 2) return;
-        var maxSpd = pts[pts.length - 1].maxSpeed || 1;
-        for (var i = 1; i < pts.length; i++) {
-          var alpha = (i / pts.length) * 0.75;
-          var col = trailColorMode
-            ? speedToColor(pts[i].speed, maxSpd)
-            : (pts[i].color || '#ffffff');
-          ctx.beginPath();
-          var from = toPixel(pts[i - 1]), to = toPixel(pts[i]);
-          ctx.moveTo(from.px, from.py); ctx.lineTo(to.px, to.py);
-          ctx.strokeStyle = col.startsWith('rgb(')
-            ? col.replace('rgb(', 'rgba(').replace(')', ',' + alpha + ')')
-            : col;
-          ctx.lineWidth = 1.5;
-          ctx.globalAlpha = alpha;
+    // Trails fade and narrow towards their old end. Pieces of one strength are drawn in one go
+    function drawTrails() {
+      var pieces = trailColorMode ? 40 : 14;
+      ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+      simState.currentBodies.forEach(function (b) {
+        var pts = trailOf(b.name || b.color), n = pts.length, path = pts.map(toPixel), wide = Math.min(3, 1 + drawnRadius(b) * 0.22);
+        if (n < 2) return;
+        var own = hexRgb(bodyColor(b)), fastest = pts[n - 1].maxSpeed || 1, step = Math.max(1, Math.ceil((n - 1) / pieces));
+        for (var i = 0; i < n - 1; i += step) {
+          var end = Math.min(i + step, n - 1), age = end / (n - 1);
+          ctx.beginPath(); ctx.moveTo(path[i].px, path[i].py);
+          for (var k = i + 1; k <= end; k++) ctx.lineTo(path[k].px, path[k].py);
+          ctx.strokeStyle = 'rgba(' + (trailColorMode ? speedRgb(pts[end].speed / fastest).join(',') : own) + ',' + (age * 0.85).toFixed(3) + ')';
+          ctx.lineWidth = 0.8 + (wide - 0.8) * age;
           ctx.stroke();
-          ctx.globalAlpha = 1;
         }
       });
     }
@@ -3701,7 +3839,7 @@
       document.getElementById('btn-speed-colors').addEventListener('click', function () {
         trailColorMode = !trailColorMode;
         this.setAttribute('aria-pressed', trailColorMode);
-        if (!mode3D) redraw();
+        refreshView();
       });
       // A click elsewhere closes an open menu
       document.addEventListener('pointerdown', function (e) {
@@ -3737,7 +3875,7 @@
     function selectBody(name) {
       selectedBody = name;
       updateBodies(true);
-      if (simState.lastFrame && !mode3D) redraw();
+      if (simState.lastFrame) refreshView();
     }
 
     function shortNumber(v) {
@@ -3834,7 +3972,7 @@
     var mode3D = false;
     var threeRenderer = null, threeScene = null, threeCamera = null;
     var threeAnimId = null;
-    var threeMeshes = {}, threeTrails = {}, threeTrailPts = {};
+    var threeMeshes = {}, threeTrails = {}, threeOrbits = {}, threeLabels = {};
     var threeSpherical = { theta: 0.4, phi: 1.1, radius: 220 };
     var THREE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
     var THREE_SRI = 'sha512-dLxUelApnYxpLt6K2iomGngnHO83iUvZytA3YjDUCjT0HDOHKXnVYdf3hU4JjM8uEhxf9nD1/ey98U3t2vZ0qQ==';
@@ -3877,19 +4015,15 @@
       // Starfield
       var sgeo = new THREE.BufferGeometry();
       var sv = [];
-      for (var i = 0; i < 3000; i++) {
+      for (var i = 0; i < 1500; i++) {
         sv.push((Math.random() - 0.5) * 3000, (Math.random() - 0.5) * 3000, (Math.random() - 0.5) * 3000);
       }
       sgeo.setAttribute('position', new THREE.Float32BufferAttribute(sv, 3));
       threeScene.add(new THREE.Points(sgeo,
-        new THREE.PointsMaterial({ color: 0xffffff, size: 0.7, transparent: true, opacity: 0.5 })));
+        new THREE.PointsMaterial({ color: 0xffffff, size: 1.4, sizeAttenuation: false, transparent: true, opacity: 0.3 })));
 
       // Lights
-      threeScene.add(new THREE.AmbientLight(0x445577, 0.9));
-      var sunLight = new THREE.PointLight(0xffffff, 0.5);
-      sunLight.name = '__sun_light';
-      threeScene.add(sunLight);
-
+      threeScene.add(new THREE.AmbientLight(0xffffff, 0.35));
       return true;
     }
 
@@ -3941,75 +4075,122 @@
       return [dx * k, dz * k, -dy * k];
     }
 
+    function newLine(points, options) {
+      var geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(points * 3), 3));
+      if (options.vertexColors) geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(points * 3), 3));
+      var line = new (options.vertexColors ? THREE.Line : THREE.LineLoop)(geometry, new THREE.LineBasicMaterial(Object.assign({ transparent: true }, options)));
+      line.frustumCulled = false;                    // its points move, so its bounds would be out of date
+      threeScene.add(line);
+      return line;
+    }
+
+    // A picture that always faces the camera: a name, or the glow of a star
+    function newSprite(width, height, paint, options) {
+      var cv = document.createElement('canvas');
+      cv.width = width; cv.height = height; paint(cv.getContext('2d'));
+      var texture = new THREE.CanvasTexture(cv);
+      texture.minFilter = THREE.LinearFilter;
+      return new THREE.Sprite(new THREE.SpriteMaterial(Object.assign({ map: texture, transparent: true, depthWrite: false }, options)));
+    }
+
+    function newLabel3D(name) {
+      var font = '500 26px "IBM Plex Sans", sans-serif', width;
+      ctx.font = font; width = Math.ceil(ctx.measureText(name).width) + 12;
+      var label = newSprite(width, 40, function (c) {
+        c.font = font; c.textBaseline = 'middle'; c.lineJoin = 'round';
+        c.strokeStyle = 'rgba(7,9,13,0.85)'; c.lineWidth = 7; c.strokeText(name, 6, 20);
+        c.fillStyle = '#c3c9d3'; c.fillText(name, 6, 20);
+      }, { sizeAttenuation: false, depthTest: false });
+      label.userData = { width: width, height: 40 };
+      return label;
+    }
+
+    function newBody3D(b, key) {
+      var r = Math.max(0.9, (b.radius || 6) * 0.3), rgb = hexRgb(bodyColor(b)), col = new THREE.Color('rgb(' + rgb + ')'), mat;
+      if (isBright(b)) mat = new THREE.MeshBasicMaterial({ color: col });
+      else if (b.type === 'blackhole') mat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+      else mat = new THREE.MeshPhongMaterial({ color: col, shininess: 8, specular: 0x111111 });
+      var mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 24), mat);
+      mesh.name = key;
+      if (isBright(b)) {
+        mesh.add(new THREE.PointLight(0xffffff, 0.9));
+        var glow = newSprite(128, 128, function (c) {
+          var g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+          g.addColorStop(0, 'rgba(' + rgb + ',0.75)'); g.addColorStop(0.3, 'rgba(' + rgb + ',0.22)'); g.addColorStop(1, 'rgba(' + rgb + ',0)');
+          c.fillStyle = g; c.fillRect(0, 0, 128, 128);
+        }, {});
+        glow.name = 'glow'; glow.scale.set(r * 9, r * 9, 1);
+        mesh.add(glow);
+      }
+      if (b.name === 'Saturn' || b.type === 'blackhole') {
+        var ring = new THREE.Mesh(new THREE.RingGeometry(r * 1.35, r * 2.1, 48),
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.4, side: THREE.DoubleSide }));
+        ring.rotation.x = -Math.PI / 2 + (b.name === 'Saturn' ? 0.47 : 0);
+        mesh.add(ring);
+      }
+      threeScene.add(mesh);
+      return mesh;
+    }
+
+    function dispose3D(object) {
+      object.traverse(function (o) {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
+      });
+    }
+
     function sync3DBodies(bodies) {
       if (!threeScene || !bodies) return;
-      var seen = {};
-
+      var seen = {}, orbits = simState.showOrbits ? orbitLines(bodies, simState.units) : {}, named = simState.showLabels && bodies.length <= MAX_NAMED;
+      var setPoints = function (line, points) {
+        var at = line.geometry.attributes.position;
+        points.forEach(function (p, i) { var q = toScene(p); at.setXYZ(i, q[0], q[1], q[2]); });
+        at.needsUpdate = true;
+        line.geometry.setDrawRange(0, points.length);
+      };
       bodies.forEach(function (b, idx) {
-        var key = b.name || ('body_' + idx);
+        var key = b.name || ('body_' + idx), at = toScene(b), rgb = hexRgb(bodyColor(b));
         seen[key] = true;
-        var at = toScene(b);
-
         if (!threeMeshes[key]) {
-          var r = Math.max(0.8, (b.radius || 6) * 0.55);
-          var col = new THREE.Color('rgb(' + hexRgb(bodyColor(b)) + ')');
-          var mat;
-          if (b.type === 'star') {
-            mat = new THREE.MeshBasicMaterial({ color: col });
-            var sl = new THREE.PointLight(0xffffff, 0.8);
-            sl.name = key + '_light';
-            threeScene.add(sl);
-          } else if (b.type === 'blackhole') {
-            mat = new THREE.MeshBasicMaterial({ color: 0x110011 });
-          } else {
-            mat = new THREE.MeshPhongMaterial({ color: col, shininess: 55, specular: 0x222222 });
-          }
-          var mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 20), mat);
-          mesh.name = key;
-          threeScene.add(mesh);
-          threeMeshes[key] = mesh;
-
-          // Trail line
-          var tmax = 120;
-          var tgeo = new THREE.BufferGeometry();
-          var tpos = new Float32Array(tmax * 3);
-          tgeo.setAttribute('position', new THREE.BufferAttribute(tpos, 3));
-          tgeo.setDrawRange(0, 0);
-          var trail = new THREE.Line(tgeo,
-            new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.4 }));
-          threeScene.add(trail);
-          threeTrails[key] = trail;
+          threeMeshes[key] = newBody3D(b, key);
+          threeTrails[key] = newLine(TRAIL_LEN, { vertexColors: true });
+          threeOrbits[key] = newLine(ORBIT_POINTS, { color: new THREE.Color('rgb(' + rgb + ')') });
+          threeScene.add(threeLabels[key] = newLabel3D(b.name || ''));
         }
-
         threeMeshes[key].position.set(at[0], at[1], at[2]);
-        var sl2 = threeScene.getObjectByName(key + '_light');
-        if (sl2) sl2.position.set(at[0], at[1], at[2]);
-        if (b.type === 'star' && idx === 0) {
-          var sunL = threeScene.getObjectByName('__sun_light');
-          if (sunL) sunL.position.set(at[0], at[1], at[2]);
-        }
+        var glow = threeMeshes[key].getObjectByName('glow');
+        if (glow) glow.visible = simState.showGlow;
 
-        // Trails keep world positions and are placed anew when the view changes
-        var pts = threeTrailPts[key] = threeTrailPts[key] || [];
-        var last = pts[pts.length - 1];
-        if (!last || last.x !== b.x || last.y !== b.y) pts.push({ x: b.x, y: b.y, z: b.z || 0 });
-        var line = threeTrails[key], buffer = line.geometry.attributes.position;
-        if (pts.length > buffer.count) pts.shift();
-        line.visible = simState.showTrails;
-        pts.forEach(function (p, i) { var q = toScene(p); buffer.setXYZ(i, q[0], q[1], q[2]); });
-        line.geometry.setDrawRange(0, pts.length);
-        buffer.needsUpdate = true;
+        var orbit = threeOrbits[key], label = threeLabels[key], trail = threeTrails[key], on = b.name === selectedBody;
+        orbit.visible = !!orbits[b.name];
+        if (orbit.visible) { setPoints(orbit, orbits[b.name]); orbit.material.opacity = on ? 0.8 : 0.35; }
+
+        label.visible = named;
+        label.position.set(at[0], at[1], at[2]);
+        // The sprite's size is a share of the view height at distance 1
+        var share = 2 * Math.tan(threeCamera.fov * Math.PI / 360) / viewH / 2;
+        var gap = 3 + threeMeshes[key].geometry.parameters.radius * (b.name === 'Saturn' ? 2.1 : 1) / threeCamera.position.distanceTo(label.position) / share / 2;
+        label.center.set(-2 * gap / label.userData.width, 0.5);
+        label.scale.set(label.userData.width * share, label.userData.height * share, 1);
+
+        trail.visible = simState.showTrails;
+        if (trail.visible) {
+          var pts = trailOf(key), colors = trail.geometry.attributes.color, own = rgb.split(',').map(Number);
+          setPoints(trail, pts);
+          pts.forEach(function (p, i) {
+            var c = trailColorMode ? speedRgb(p.speed / (p.maxSpeed || 1)) : own, k = 0.9 * (i + 1) / pts.length / 255;
+            colors.setXYZ(i, c[0] * k, c[1] * k, c[2] * k);
+          });
+          colors.needsUpdate = true;
+        }
       });
 
       Object.keys(threeMeshes).forEach(function (key) {
-        if (!seen[key]) {
-          [threeMeshes[key], threeTrails[key]].forEach(function (o) {
-            threeScene.remove(o); o.geometry.dispose(); o.material.dispose();
-          });
-          var sl3 = threeScene.getObjectByName(key + '_light');
-          if (sl3) threeScene.remove(sl3);
-          delete threeMeshes[key]; delete threeTrails[key]; delete threeTrailPts[key];
-        }
+        if (seen[key]) return;
+        [threeMeshes, threeTrails, threeOrbits, threeLabels].forEach(function (group) {
+          threeScene.remove(group[key]); dispose3D(group[key]); delete group[key];
+        });
       });
     }
 
@@ -4040,13 +4221,13 @@
       show3DChoice();
       if (threeAnimId) { cancelAnimationFrame(threeAnimId); threeAnimId = null; }
       if (threeRenderer) {
-        threeScene.traverse(function (o) { if (o.geometry) { o.geometry.dispose(); o.material.dispose(); } });
+        dispose3D(threeScene);
         threeRenderer.dispose();
         var c3 = document.getElementById('sim-canvas-3d');
         if (c3.firstChild) c3.removeChild(c3.firstChild);
         threeRenderer = null; threeScene = null; threeCamera = null;
       }
-      threeMeshes = {}; threeTrails = {}; threeTrailPts = {};
+      threeMeshes = {}; threeTrails = {}; threeOrbits = {}; threeLabels = {};
       redraw();
     }
 
