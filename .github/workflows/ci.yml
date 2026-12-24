@@ -38,7 +38,7 @@ jobs:
           python -c "
           import importlib
           mods = [
-              'physics_engine', 'orbital_physics', 'query_rag', 'intent_parser',
+              'physics_engine', 'orbital_physics', 'grounding', 'local_access', 'query_rag', 'intent_parser',
               'rebound_engine', 'scenario_validator', 'visualizer',
               'websocket_server', 'orbital_accuracy', 'api_server', 'chat_service',
               'ai_scenario_generator', 'simulation_service', 'rebuild_balanced',

@@ -14,6 +14,7 @@ import re
 import threading
 
 import config
+import grounding
 from intent_parser import (UnsupportedTransfer, answer_with_rag, parse_intent, parse_intent_rules,
                            physical_transfer, transfer_endpoints, unknown_intent)
 from ollama_client import OllamaError
@@ -29,7 +30,7 @@ NOTHING_FOUND = ("I couldn't find anything about that in my data, so I won't gue
                  "Try naming a planet, comet, exoplanet or orbital concept.")
 _SIM_RE = re.compile(r"\b(simulat\w+|show|animate|visuali[sz]e|watch|run|model)\b", re.I)
 _CITATION_RE = re.compile(r"\s?\[(\d+(?:\s*,\s*\d+)*)\]")
-_NUMBER_RE = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?(?:e[+-]?\d+)?", re.I)
+_NO_DATA_RE = re.compile(r"\bI (?:don['’]t|do not) have that data\b", re.I)
 _plot_lock = threading.Lock()       # pyplot keeps global state
 
 
@@ -114,25 +115,9 @@ def _check_citations(text, count):
     return _CITATION_RE.sub(fix, text).strip(), cited
 
 
-def _numbers(text):
-    out = []
-    for token in _NUMBER_RE.findall(text):
-        try:
-            out.append((token, float(token.replace(",", ""))))
-        except ValueError:
-            pass
-    return out
-
-
 def unsupported_numbers(answer, context):
-    """Numbers in the answer that the context does not contain (1% rounding allowed)."""
-    known = [v for _, v in _numbers(context)]
-    missing = []
-    for token, value in _numbers(_CITATION_RE.sub("", answer)):
-        trivial = value.is_integer() and value <= 10          # "2 burns", list numbering
-        if not trivial and not any(abs(value - k) <= 0.01 * abs(k) for k in known):
-            missing.append(token)
-    return list(dict.fromkeys(missing))
+    """Numbers in the answer that the context does not contain with that unit (1% rounding allowed)."""
+    return grounding.unsupported(_CITATION_RE.sub("", answer), _CITATION_RE.sub("", context))
 
 
 # ── ENTRY POINT ───────────────────────────────────────────────
@@ -197,6 +182,8 @@ def _answer(message, always_plot_body):
         if missing:
             notes.append("Not found in the sources, so check before relying on it: "
                          + ", ".join(missing[:6]))
+        if not cited and not _NO_DATA_RE.search(text):
+            notes.append("This answer cites no sources, so compare it with the ones listed.")
         return _reply(text, "ai", **{**common, "sources": sources, "model": config.MODEL})
     except OllamaError as exc:
         notes.append(f"{exc}. Showing the source data itself.")

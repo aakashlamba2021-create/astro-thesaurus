@@ -303,3 +303,35 @@ def test_a_broken_connection_does_not_count_as_off(monkeypatch):
     _fails_as_unavailable()
     _fails_as_unavailable()
     assert len(calls) == 2
+
+
+# ── NUMBERS AND THEIR UNITS ───────────────────────────────────
+
+MARS = ("Orbital period: 686.97 days\nSemi-major axis: 1.524 AU\nSpeed from 21.97 to 26.50 km/s\n"
+        "Transfer time 259 days\nMass: 6.417 × 10^23 kg\nL2 is 1.5 million km from Earth. Index 4321")
+
+
+@pytest.mark.parametrize("claim", ["687 kg", "259 AU", "1.524 km", "26.5 days", "21.97 km", "1.5 km", "687%",
+                                   "6.417 × 10^20 kg", "2 AU/day", "5 AU", "7 days", "686.97 hours", "12.3 days",
+                                   "687-km orbit", "1.88 days", "between 687 and 700 kg"])
+def test_a_number_with_the_wrong_unit_is_caught(claim):
+    assert chat_service.unsupported_numbers(f"It is {claim}.", MARS)
+
+
+@pytest.mark.parametrize("claim", ["687 days", "686.97 days", "687-day orbit", "1.88 years", "about 2 years", "259 days",
+                                   "1.52 AU", "228 million km", "from 21.97 to 26.5 km/s", "21.97 km/s", "26,500 m/s",
+                                   "6.417e23 kg", "6.42 x 10^23 kg", "6.42 × 10²³ kg", "1,500,000 km", "4321 days",
+                                   "687", "2 burns", "3. The orbit"])
+def test_supported_numbers_are_not_flagged(claim):
+    assert chat_service.unsupported_numbers(f"It is {claim}.", MARS) == []
+
+
+def test_answers_without_citations_are_marked(model, no_database):
+    def notes(reply):
+        model.reply = reply
+        return " ".join(chat_service.answer("What is Mars orbital period?")["notes"])
+    assert "cites no sources" in notes("Mars takes 687 days.")
+    assert "cites no sources" in notes("Mars takes 687 days [99].")
+    assert "cites no sources" not in notes("Mars takes 687 days [1].")
+    assert "cites no sources" not in notes("I don't have that data.")
+    assert "687" in notes("Mars weighs 687 kg [1].")
