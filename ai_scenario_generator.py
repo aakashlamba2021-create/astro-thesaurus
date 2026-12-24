@@ -19,6 +19,7 @@ import re
 import catalog
 import config
 import ollama_client
+from intent_parser import is_transfer_request, physical_transfer, transfer_endpoints
 from orbital_physics import G_REBOUND, barycentre
 from scenario_validator import ScenarioError, _number, normalize_scenario, validate_scenario
 
@@ -352,9 +353,18 @@ HOHMANN_BODIES = list(PLANET_HORIZONS)
 
 # These mean the user wants something the built-in version does not contain
 _EXTRA_BODIES = re.compile(
-    r"\b(black ?holes?|neutron|pulsars?|rogue|passing|pass(es)? through|disrupt\w*|coll\w+|"
-    r"merg\w+|without|remov\w+|replac\w+|instead|comets?|asteroids?|spacecraft|probe|"
-    r"white dwarfs?|extra|add(ed|ing)?|twice|double|half|heavier|lighter)\b")
+    r"\b(black ?holes?|neutron|pulsars?|rogue|passing|pass(es)? through|disrupt\w*|"
+    r"colli(?:sions?|d\w*)|collaps\w+|merg\w+|without|remov\w+|replac\w+|instead|comets?|asteroids?|"
+    r"spacecraft|probe|white dwarfs?|extra|add(ed|ing)?|twice|double(?! (?:star|dwarf|planet|system))|half|"
+    r"heavier|lighter)\b")
+# Same for scenarios that contain a spacecraft or an asteroid already
+_INTRUDERS = re.compile(
+    r"\b(black ?holes?|neutron stars?|pulsars?|rogue|passing|pass(es)? through|disrupt\w*|"
+    r"colli(?:sions?|d\w*)|white dwarfs?|comets?)\b")
+# Bodies with a name but no built-in Lagrange or resonance scenario
+_OTHER_WORLDS = re.compile(
+    r"\b(pluto|charon|ceres|vesta|eris|io|europa|ganymede|callisto|mimas|enceladus|tethys|dione|rhea|titan|"
+    r"iapetus|triton|phobos|deimos|galilean moons?)\b")
 _SPECIAL_BINARY = re.compile(
     r"\b(planets?|circumbinary|tatooine|triple|quadruple|hierarchical|centauri|sirius|"
     r"black ?holes?|neutron|pulsars?|white dwarfs?|giants?|spiral\w*|merg\w*|coll\w+)\b")
@@ -392,6 +402,36 @@ def _from_language_model(request):
     return result
 
 
+def _exoplanet_rows(req):
+    """Catalogue rows of the exoplanet system named in the request, or []."""
+    rows = catalog.find_exoplanet_host(req)
+    if not rows:
+        planet = catalog.find_exoplanet(req)
+        rows = catalog.find_exoplanet_host(planet["hostname"]) if planet else []
+    return rows
+
+
+LAGRANGE_BODIES = ("jupiter", "earth", "neptune")       # and the Moon
+
+
+def _check_lagrange_bodies(req, planets):
+    """Raises ScenarioError if the points of some other body were asked for."""
+    unsupported = [p.title() for p in planets if p not in LAGRANGE_BODIES]
+    other = _OTHER_WORLDS.search(req)
+    if other:
+        unsupported.append(other.group(1).title())
+    rows = _exoplanet_rows(req)
+    if rows:
+        unsupported.append(rows[0]["hostname"])
+    if re.search(r"\b(binary|binaries|two stars)\b", req):
+        unsupported.append("a binary star")
+    if _has(req, "moon") and any(p != "earth" for p in planets):
+        unsupported.append("moons of other planets")
+    if unsupported:
+        raise ScenarioError(f"Lagrange points are built in for Jupiter, Earth, Neptune and the Moon, "
+                            f"not for {', '.join(unsupported)}. Try \"Earth L2\" or \"Jupiter L4\".")
+
+
 def _match_builtin(req):
     """Scenarios that need no language model, or None."""
     import rebound_engine as builders
@@ -400,41 +440,60 @@ def _match_builtin(req):
     # Lagrange point / Trojan asteroid. Before Earth-Moon: "earth moon L4".
     m = re.search(r"\bl([1-5])\b", req)
     if m or _has(req, "lagrange", "lagrangian", "trojan"):
+        if _INTRUDERS.search(req):
+            return None
+        _check_lagrange_bodies(req, planets)
         secondary = "Jupiter"
         if _has(req, "moon"):
             secondary = "Moon"
         elif _has(req, "earth", "neptune"):
             secondary = "Earth" if _has(req, "earth") else "Neptune"
         engine = builders.lagrange_point_scenario(f"L{m.group(1)}" if m else "L4", secondary)
-        return _builtin(engine.initial_scenario)
+        return _builtin(engine.initial_scenario, () if planets or _has(req, "moon") else [
+            "No bodies were named, so the Sun and Jupiter are used"])
 
-    # Orbital / mean-motion resonance
-    if _has(req, "resonance", "resonant"):
+    # Orbital / mean-motion resonance. A named exoplanet system is built from its own data below.
+    if _has(req, "resonance", "resonant") and not _exoplanet_rows(req):
+        if _INTRUDERS.search(req):
+            return None
         m = re.search(r"(\d+)\s*[:\-/]\s*(\d+)", req)
+        notes = ["The period ratio is exact at the start; whether the planets stay locked is not guaranteed"]
+        if planets or _OTHER_WORLDS.search(req):
+            if not m:
+                raise ScenarioError(
+                    "The built-in resonance is a generic star with two planets, not the bodies you named. "
+                    "Give the ratio to see that, e.g. \"orbital resonance 3:2\" (the ratio of Neptune and Pluto), "
+                    "or try \"Galilean moons\" for Io, Europa and Ganymede.")
+            notes.append("This is a generic star with two planets in that ratio, not the bodies you named")
+        elif not m:
+            notes.append("No ratio was given, so 2:1 is shown")
         engine = builders.orbital_resonance_scenario(f"{m.group(1)}:{m.group(2)}" if m else "2:1")
-        return _builtin(engine.initial_scenario, [
-            "The period ratio is exact at the start; whether the planets stay locked is not guaranteed"])
+        return _builtin(engine.initial_scenario, notes)
 
     # Hohmann transfer (defaults to Earth -> Mars, the textbook example)
-    if _has(req, "hohmann", "transfer"):
-        named = [p.title() for p in planets]
-        if len(named) >= 2:
-            origin, target = named[:2]
-        elif len(named) == 1:
-            target = named[0]
-            origin = "Mars" if target == "Earth" else "Earth"
-        else:
-            origin, target = "Earth", "Mars"
-        return _builtin(builders.hohmann_transfer(origin, target).initial_scenario)
+    moved = physical_transfer(req)
+    if moved:
+        raise ScenarioError(f"{moved.capitalize()} transfer is not simulated: bodies here are point masses that "
+                            "only attract each other. For two stars in orbit, try \"binary star system\".")
+    if is_transfer_request(req):
+        origin, target, note = transfer_endpoints(req)
+        if _INTRUDERS.search(req):
+            return None
+        return _builtin(builders.hohmann_transfer(origin.title(), target.title()).initial_scenario,
+                        [note] if note else [])
+
+    # Anything the systems below do not contain must not be dropped silently
+    if _EXTRA_BODIES.search(req):
+        return None
 
     # Moon systems with real data
     if _has(req, "pluto") and _has(req, "charon"):
         return _builtin(moon_system("Pluto"))
-    if _has(req, "galilean") or (_has(req, "jupiter") and _has(req, "moon")):
+    if _has(req, "galilean") or (planets == ["jupiter"] and _has(req, "moon")):
         return _builtin(moon_system("Jupiter"))
-    if _has(req, "saturn") and _has(req, "moon", "ring", "titan"):
+    if planets == ["saturn"] and _has(req, "moon", "ring", "titan"):
         return _builtin(moon_system("Saturn"))
-    if _has(req, "earth") and _has(req, "moon"):
+    if planets == ["earth"] and _has(req, "moon"):
         if _has(req, "sun"):
             from orbital_physics import sun_earth_moon_system
             return _builtin(sun_earth_moon_system())
@@ -451,17 +510,11 @@ def _match_builtin(req):
         return _builtin(builders.binary_star_system(eccentricity=ecc).initial_scenario)
 
     # Known planetary systems by host-star name
-    rows = catalog.find_exoplanet_host(req)
-    if not rows:
-        planet = catalog.find_exoplanet(req)
-        rows = catalog.find_exoplanet_host(planet["hostname"]) if planet else []
+    rows = _exoplanet_rows(req)
     if rows:
         scenario = exoplanet_system(rows)
         if scenario:
             return {**_builtin(scenario), "source": "catalog"}
-
-    if _EXTRA_BODIES.search(req):
-        return None
 
     # Known multi-body scenarios
     for key, val in KNOWN_SCENARIOS.items():

@@ -14,8 +14,8 @@ import re
 import threading
 
 import config
-from intent_parser import (answer_with_rag, mentioned_bodies, parse_intent, parse_intent_rules,
-                           unknown_intent)
+from intent_parser import (UnsupportedTransfer, answer_with_rag, parse_intent, parse_intent_rules,
+                           physical_transfer, transfer_endpoints, unknown_intent)
 from ollama_client import OllamaError
 from physics_engine import SOLAR_SYSTEM, compute_hohmann, compute_multi_orbit, compute_orbit
 from query_rag import is_orbital_query, retrieve
@@ -40,34 +40,20 @@ def _reply(text, answer_type, **extra):
 
 # ── CALCULATIONS ──────────────────────────────────────────────
 
-def _transfer_pair(message):
-    """(from, to, note) for a transfer request."""
-    bodies = [b for b in mentioned_bodies(message) if b in SOLAR_SYSTEM]
-    if len(bodies) >= 2:
-        # "to Mars from Earth" names the destination first
-        if re.search(rf"\bfrom\s+{bodies[1]}\b", message.lower()):
-            bodies[:2] = bodies[1], bodies[0]
-        return bodies[0], bodies[1], None
-    if not bodies:
-        return "earth", "mars", "No planets were named, so Earth to Mars is shown as the example."
-    body = bodies[0]
-    if body == "earth":
-        return "earth", "mars", "No destination was named, so Mars is assumed."
-    if re.search(rf"\bfrom\s+{body}\b", message.lower()):
-        return body, "earth", "No destination was named, so Earth is assumed."
-    return "earth", body, "No starting planet was named, so Earth is assumed."
+_transfer_pair = transfer_endpoints      # one rule for the chat and the simulator
 
 
 def _calculate(message, intent, always_plot_body):
     """
     Numbers and a plot for the request, or None.
     Returns {"title", "text", "data", "plot": function, "notes"}.
+    Raises UnsupportedTransfer for a transfer that is not between two planets.
     """
     import visualizer
     low = message.lower()
     body, kind = intent.get("body") or "", intent.get("intent")
 
-    if intent.get("action") == "transfer" or "hohmann" in low:
+    if (intent.get("action") == "transfer" or "hohmann" in low) and not physical_transfer(message):
         origin, target, note = _transfer_pair(message)
         t = compute_hohmann(origin, target)
         if t:
@@ -168,8 +154,11 @@ def _answer(message, always_plot_body):
     # An unclear request goes to the model only if there is something to answer with
     intent = parse_intent_rules(message) or (
         parse_intent(message) if found["documents"] else unknown_intent())
-    calc = _calculate(message, intent, always_plot_body)
-    notes = list(calc["notes"]) if calc else []
+    try:
+        calc = _calculate(message, intent, always_plot_body)
+        notes = list(calc["notes"]) if calc else []
+    except UnsupportedTransfer as exc:
+        calc, notes = None, [str(exc)]
     if not found["database"]:
         notes.append(f"Searching the built-in notes only. {found['message']}")
 

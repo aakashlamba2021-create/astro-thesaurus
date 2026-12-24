@@ -35,6 +35,90 @@ def mentioned_bodies(text):
     return [b for _, b in sorted(found)]
 
 
+# ── TRANSFERS (shared by the chat and the simulator) ──────────
+
+_PHYSICAL = r"mass|heat|energy|momentum|charge|radiative|radiation|data"
+_NOT_A_TRANSFER_ORBIT = re.compile(
+    rf"\b({_PHYSICAL})[ -]transfers?\b|\btransfers? (?:of )?({_PHYSICAL})\b", re.I)
+_TRANSFER = re.compile(r"\b(hohmann|transfers?)\b", re.I)
+# Places people ask to fly to that the transfer calculation does not cover
+_OTHER_PLACES = (r"moons?|luna|sun|pluto|charon|ceres|vesta|pallas|eris|haumea|makemake|sedna|phobos|deimos|"
+                 r"io|europa|ganymede|callisto|titan|enceladus|triton|halley|comets?|asteroids?|asteroid belt|"
+                 r"leo|geo|gto|geostationary|geosynchronous|low earth orbit|proxima|alpha centauri|exoplanets?")
+_TO = r"(?:to|towards?|into|onto|reach)"
+_FILLER = r"[\s-]+(?:the\s+)?(?:planet\s+)?"
+# After "from"/"to", these do not name a place
+_NOT_A_PLACE = (r"an?|the|another|other|one|its|their|his|her|my|your|this|that|orbits?|planets?|low|lower|high|"
+                r"higher|inner|outer|get|go|fly|travel|move|reach|calculate|compute|find|show|see|simulate|"
+                r"launch|send|be|do|make|use|save|where|here|there|scale|start|scratch|circular|elliptical")
+
+
+class UnsupportedTransfer(ValueError):
+    """The transfer asked for is not one between two planets; the message says so."""
+
+
+def physical_transfer(text):
+    """'mass' for "mass transfer between two stars", else None. Not a spacecraft transfer."""
+    if re.search(r"\bhohmann\b", text, re.I):
+        return None
+    m = _NOT_A_TRANSFER_ORBIT.search(text)
+    return (m.group(1) or m.group(2)).lower() if m else None
+
+
+def is_transfer_request(text):
+    """True for spacecraft transfers, False for mass or heat transfer."""
+    return bool(_TRANSFER.search(text)) and not physical_transfer(text)
+
+
+def transfer_endpoints(text):
+    """
+    (origin, target, note) of a transfer between two planets, in lower case.
+
+    "from X" and "to X" decide the direction; without them the order of the
+    names does. `note` says what was assumed, or is None. Raises
+    UnsupportedTransfer rather than answering for other bodies.
+    """
+    low = text.lower()
+    planets = [b for b in mentioned_bodies(low) if b != "sun"]
+
+    def named_after(word):
+        return next((p for p in planets if re.search(rf"\b{word}{_FILLER}{p}\b", low)), None)
+
+    other = re.search(rf"\b(?:from|between|and|{_TO}){_FILLER}({_OTHER_PLACES})\b", low)
+    if not other and len(planets) < 2:
+        other = re.search(rf"(?!\bsun\b)\b({_OTHER_PLACES})\b", low)
+    if not other and len(planets) == 1:       # "from Earth to Kepler-22"
+        other = re.search(rf"\b(?:from|{_TO})\s+(?!(?:the\s+)?(?:planet\s+)?(?:{'|'.join(BODIES)})\b)"
+                          rf"(?!(?:{_NOT_A_PLACE})\b)([a-z][\w-]*)", low)
+    if other:
+        raise UnsupportedTransfer(
+            f"Transfers can only be calculated between two of the eight planets, not for {other.group(1)!r}. "
+            "Try \"Hohmann transfer from Earth to Mars\".")
+
+    origin, target = named_after("from"), named_after(_TO)
+    if origin and origin == target:
+        raise UnsupportedTransfer("A transfer needs two different planets.")
+    rest = [p for p in planets if p not in (origin, target)]
+    if len(planets) >= 2:
+        if not target and origin:
+            target = rest.pop(0)
+        origin = origin or rest.pop(0)
+        target = target or rest.pop(0)
+        note = None
+        if rest:
+            note = (f"Only the leg from {origin.title()} to {target.title()} is calculated; "
+                    f"{', '.join(p.title() for p in rest)} is left out.")
+        return origin, target, note
+    if not planets:
+        return "earth", "mars", "No planets were named, so Earth to Mars is shown as the example."
+    body = planets[0]
+    if origin or (body == "earth" and not target):
+        other_end = "mars" if body == "earth" else "earth"
+        return body, other_end, f"No destination was named, so {other_end.title()} is assumed."
+    other_end = "mars" if body == "earth" else "earth"
+    return other_end, body, f"No starting planet was named, so {other_end.title()} is assumed."
+
+
 def parse_intent_rules(user_input):
     """Rule-based intent, or None when the request is unclear."""
     text = user_input.lower()
@@ -46,7 +130,7 @@ def parse_intent_rules(user_input):
                           ("resonance", r"\bresonan\w+\b"),
                           ("flyby", r"\b(fly[- ]?by|gravity assist|slingshot)\b"),
                           ("orbit", r"\b(orbit\w*|trajector\w+)\b")):
-        if re.search(pattern, text):
+        if re.search(pattern, text) and not (name == "transfer" and physical_transfer(text)):
             action = name
             break
 
@@ -69,6 +153,11 @@ def parse_intent_rules(user_input):
     m = re.search(r"(\d+(?:\.\d+)?)[ -]*(day|week|month|year|yr)s?\b", text)
     if m:
         duration = round(float(m.group(1)) * _DAYS[m.group(2)])
+    if action == "transfer" and len(bodies) > 1:
+        try:
+            bodies = list(transfer_endpoints(text)[:2])
+        except UnsupportedTransfer:
+            pass
     return {
         "intent": intent, "body": bodies[-1] if action == "transfer" and bodies
         else (bodies[0] if bodies else None),
