@@ -48,13 +48,17 @@ const sandbox = {
   fetch: () => new Promise(() => {}), innerWidth: 800, innerHeight: 600, addEventListener: window.addEventListener,
   devicePixelRatio: 1,
 };
-vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), sandbox);
+const context = vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), context);
 ready.forEach((f) => f());
 
 const $ = document.getElementById;
 const page = {
   $, ws: () => sockets[sockets.length - 1],
-  sent: () => page.ws().sent.map((m) => m.action),
+  sent: () => (page.ws() ? page.ws().sent : []).map((m) => m.action),
+  message: () => page.ws().sent[page.ws().sent.length - 1],
+  js: (code) => vm.runInContext(code, context),        // runs in the page's own script
+  result: undefined,                                   // a scenario may leave a value here
   start(prompt) {
     $('sim-input').value = prompt;
     $('sim-go').fire('click');
@@ -68,7 +72,7 @@ const page = {
   state: () => ({
     sent: page.sent(), pause: $('btn-pause').textContent, accuracyDisabled: $('btn-accuracy').disabled,
     accuracy: $('btn-accuracy').textContent, status: $('status-txt').textContent, go: $('sim-go').textContent,
-    messages: $('chat-msgs').children.length, scenario: $('hs-sc').textContent, empty: $('empty-state').style.display,
+    result: page.result, messages: $('chat-msgs').children.length, scenario: $('hs-sc').textContent, empty: $('empty-state').style.display,
   }),
 };
 new Function('page', process.argv[3])(page);

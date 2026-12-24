@@ -1,4 +1,6 @@
 """Static checks of the web pages: scripts parse, and every element they use exists."""
+import csv
+import io
 import json
 import pathlib
 import re
@@ -114,3 +116,103 @@ def test_accuracy_report_is_shown_only_when_expected(tmp_path):
     replaced = asked + "page.start('solar system'); "
     assert not play(replaced, tmp_path)["accuracyDisabled"]
     assert play(replaced + REPORT, tmp_path)["messages"] == play(replaced, tmp_path)["messages"]
+
+
+# ── Dates, history, export and the custom system editor ──
+
+def evaluate(code, tmp_path, before=""):
+    """Value of a JavaScript expression inside the page's script."""
+    return play(before + f"page.result = page.js({json.dumps(code)});", tmp_path)["result"]
+
+
+def test_date_steps_respect_month_lengths_and_the_allowed_range(tmp_path):
+    steps = [("2021-01-31", 1, "month", "2021-02-28"), ("2020-01-31", 1, "month", "2020-02-29"),
+             ("2020-02-29", 1, "year", "2021-02-28"), ("2021-01-15", -1, "month", "2020-12-15"),
+             ("1900-02-28", 1, "day", "1900-03-01"), ("1600-01-01", -1, "day", "1600-01-01"),
+             ("2500-12-31", 1, "year", "2500-12-31")]
+    calls = ", ".join(f"shiftDate('{day}', {n}, '{unit}')" for day, n, unit, _ in steps)
+    assert evaluate(f"[{calls}]", tmp_path) == [expected for *_, expected in steps]
+
+
+def test_the_date_bar_asks_for_that_date(tmp_path):
+    state = play("page.$('date-day').value = '2020-12-21'; page.$('date-time').value = '18:20';"
+                 "page.$('date-paused').checked = true; page.$('date-show').fire('click');"
+                 "page.ws().open(); page.result = page.message();", tmp_path)
+    assert state["result"]["action"] == "start"
+    assert state["result"]["date"] == "2020-12-21T18:20" and state["result"]["paused"] is True
+
+
+def test_an_incomplete_date_is_not_sent(tmp_path):
+    state = play(RUNNING + "page.$('date-day').value = ''; page.$('date-show').fire('click');", tmp_path)
+    assert state["sent"].count("start") == 1 and "Choose a complete date" in state["status"]
+
+
+SAMPLES = """
+var frame = function (t, name) {
+  return { t: t, energy_drift: 1e-12, sample: { momentum_drift: 2e-13, elements: [{ name: name, primary: 'Star', a: 1 + t, e: 0.1 }] },
+    bodies: [{ name: name, mass: 1, x: -1.5, y: 0, z: 0, vx: 0, vy: 1, vz: 0 }] };
+};
+clearHistory({ name: 'T', units: 'solar', epoch: '2020-01-01 00:00 UTC' });
+"""
+
+
+def test_history_starts_again_after_a_reset_and_keeps_long_runs_whole(tmp_path):
+    result = evaluate(SAMPLES + """
+        recordHistory(frame(0, 'P')); recordHistory(frame(5, 'P')); recordHistory(frame(5, 'P'));
+        var before = simHistory.samples.length;
+        recordHistory(frame(0, 'P'));
+        var after = simHistory.samples.length;
+        for (var i = 1; i < 20000; i++) recordHistory(frame(i, 'P'));
+        [before, after, simHistory.samples.length, simHistory.samples[0].t, simHistory.samples[simHistory.samples.length - 1].t]
+    """, tmp_path)
+    before, after, count, first, last = result
+    assert (before, after, first) == (2, 1, 0)
+    assert 1000 <= count <= 3000 and last > 19900
+
+
+def test_csv_has_units_dates_and_no_spreadsheet_formulas(tmp_path):
+    csv_text = evaluate(SAMPLES + """
+        recordHistory(frame(0, '=HYPERLINK("http://x")')); recordHistory(frame(1, 'A, "B"')); historyToCsv(simHistory)
+    """, tmp_path)
+    rows = list(csv.DictReader(io.StringIO(csv_text)))
+    assert [row["body"] for row in rows] == ["'=HYPERLINK(\"http://x\")", 'A, "B"']
+    assert rows[0]["x_au"] == "-1.5"                    # negative numbers stay numbers
+    assert rows[0]["date_utc"] == "2020-01-01T00:00:00.000Z" and rows[1]["date_utc"].startswith("2020-12-31T06:00")
+    assert rows[1]["semi_major_axis_au"] == "2" and rows[1]["orbits"] == "Star" and rows[1]["period_yr"] == ""
+
+
+def test_json_export_states_units_and_meaning(tmp_path):
+    data = json.loads(evaluate(SAMPLES + "recordHistory(frame(0, 'P')); historyToJson(simHistory)", tmp_path))
+    assert data["units"]["length"] == "AU" and data["simulation"]["epoch"].startswith("2020-01-01")
+    assert len(data["samples"]) == 1 and any("not differences from the real system" in note for note in data["notes"])
+
+
+def test_chart_shows_change_and_leaves_gaps_for_missing_orbits(tmp_path):
+    series = evaluate(SAMPLES + """
+        recordHistory(frame(0, 'P')); recordHistory(frame(1, 'Q')); recordHistory(frame(2, 'P'));
+        elementSeries(simHistory, 'a_change', '')
+    """, tmp_path)
+    assert [s["name"] for s in series] == ["P", "Q"] and series[0]["color"] != series[1]["color"]
+    assert series[0]["points"] == [[0, 0], [1, None], [2, pytest.approx(200)]]
+
+
+def test_the_example_system_is_accepted_by_the_server(tmp_path):
+    from simulation_service import custom_scenario
+    state = play("page.$('editor-name').value = 'Mine'; page.$('editor-start').fire('click');"
+                 "page.ws().open(); page.result = page.message();", tmp_path)
+    bodies = state["result"]["custom_bodies"]
+    assert bodies[2]["orbit"]["inclination_deg"] == 35 and bodies[2]["orbit"]["around"] == "Star"
+    assert len(custom_scenario("Mine", bodies)["scenario"]["bodies"]) == 3
+
+
+@pytest.mark.parametrize("change, words", [
+    ("editorBodies[1].name = 'Star'", "Two bodies are called Star"),
+    ("editorBodies[1].name = ' '", "Body 2 has no name"),
+    ("editorBodies[1].mass = ''", "mass must be a number"),
+    ("editorBodies[1].e = '1.5'", "Eccentricity e must be between 0 and 0.999"),
+    ("editorBodies[1].around = ''", "Only one body can be the centre"),
+    ("editorBodies[0].around = String(editorBodies[1].id)", "One body must be the centre"),
+    ("editorBodies = []", "Add at least one body"),
+], ids=["same-name", "no-name", "no-mass", "open-orbit", "two-centres", "no-centre", "empty"])
+def test_the_editor_explains_what_is_wrong(tmp_path, change, words):
+    assert words in evaluate(f"{change}; customBodies(editorBodies).error", tmp_path)
