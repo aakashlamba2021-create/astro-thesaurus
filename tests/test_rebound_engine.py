@@ -113,3 +113,51 @@ def test_hohmann_transfer_scenario_has_sun_two_planets_and_spacecraft():
     # Spacecraft starts on the departure planet's orbit (r = 1 AU for Earth)
     spacecraft = engine.sim.particles[3]
     assert math.hypot(spacecraft.x, spacecraft.y) == pytest.approx(1.0, rel=1e-3)
+
+
+# ── Copies of a running simulation ────────────────────────────
+
+HEAD_ON = {"name": "Head-on", "units": "solar", "collisions": True, "t_per_frame": 0.01, "bodies": [
+    {"name": "Star", "mass": 1.0, "x": 0, "y": 0, "type": "star", "physical_radius": 0.01},
+    {"name": "Falling", "mass": 1e-3, "x": 0.5, "y": 0, "physical_radius": 0.01},
+    {"name": "Safe", "mass": 1e-6, "x": 5.0, "y": 0, "vy": 2.8, "physical_radius": 0.001}]}
+
+
+def _names_after_a_merger(engine):
+    for _ in range(12):
+        engine.step()
+    return [b["name"] for b in engine.get_frame()["bodies"]], engine.collisions, engine.energy_drift()
+
+
+def test_snapshot_merges_bodies_like_the_original(recwarn):
+    engine = ReboundEngine()
+    engine.load_scenario(HEAD_ON)
+    engine.step()
+    copied = engine.snapshot()
+    expected = _names_after_a_merger(engine)
+    assert expected[0] == ["Star", "Safe"] and expected[1] == 1
+    names, collisions, drift = _names_after_a_merger(copied)
+    assert (names, collisions) == expected[:2]
+    assert drift == pytest.approx(expected[2], abs=1e-9)
+    engine.reset()
+    assert _names_after_a_merger(engine)[:2] == expected[:2]
+    assert not [w for w in recwarn if "function pointers" in str(w.message)]
+
+
+def test_trajectories_follow_each_body_through_a_merger():
+    engine = ReboundEngine()
+    engine.load_scenario(HEAD_ON)
+    star, falling, safe = engine.get_trajectories(0.2, n_points=40)
+    assert len(star) == len(safe) == 40 and 0 < len(falling) < 40
+    assert all(x > 4 for x, _ in safe)
+    assert engine.sim.N == 3 and engine.sim.t == 0
+
+
+def test_stepping_a_snapshot_leaves_the_burns_of_the_original():
+    engine = hohmann_transfer("Earth", "Mars")
+    engine.t_per_frame = engine.initial_scenario["maneuvers"][0]["t"] * 1.01
+    copied = engine.snapshot()
+    frames = [copied.step(), engine.step()]
+    assert all(len(f.get("events", [])) == 1 for f in frames)
+    speeds = [next(b["speed"] for b in f["bodies"] if b["name"] == "Spacecraft") for f in frames]
+    assert speeds[0] == speeds[1]           # the burn happened in both

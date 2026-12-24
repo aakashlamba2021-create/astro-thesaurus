@@ -19,7 +19,6 @@ import logging
 import math
 import time
 import urllib.request
-import warnings
 
 import rebound
 import rebound.horizons
@@ -27,9 +26,6 @@ import rebound.horizons
 from orbital_physics import G_REBOUND, barycentre, find_host
 
 log = logging.getLogger(__name__)
-
-# sim.copy() always warns about function pointers; reset() re-installs ours.
-warnings.filterwarnings("ignore", message="You have to reset function pointers")
 
 J2000_JD = 2451545.0
 DAYS_PER_YEAR = 365.25          # REBOUND's 'yr' is the Julian year
@@ -188,12 +184,30 @@ class ReboundEngine:
         self.collisions = 0
     
     def snapshot(self):
-        """Independent copy of the current state, for reading in another thread."""
+        """Independent copy of the current state, for use in another thread."""
         other = copy.copy(self)
+        other._pending_burns = list(self._pending_burns)
+        other._events = list(self._events)
         if self.sim is not None:
-            other.sim = self.sim.copy()
-            for ours, theirs in zip(self.sim.particles, other.sim.particles):
-                theirs.name = ours.name
+            other.sim = self._copy_sim(self.sim)
+        return other
+
+    def _copy_sim(self, sim):
+        """
+        A copy that treats collisions like the original.
+
+        sim.copy() loses function pointers and warns about it. The collision
+        resolver is the only one in use between steps, so it is taken out for
+        the copy and installed again in both.
+        """
+        sim.collision_resolve = 0
+        try:
+            other = sim.copy()
+        finally:
+            self._configure_collisions(sim)
+        self._configure_collisions(other)
+        for ours, theirs in zip(sim.particles, other.particles):
+            theirs.name = ours.name
         return other
 
     def reset(self):
@@ -210,8 +224,7 @@ class ReboundEngine:
             self.body_info = []
             self._E0 = 0.0
             return
-        self.sim = self._initial_state.copy()
-        self._configure_collisions()
+        self.sim = self._copy_sim(self._initial_state)
         self.body_info = [self._info_by_name[p.name] for p in self.sim.particles]
         self._pending_burns = list(self.initial_scenario.get("maneuvers", []))
         self._events = []
@@ -220,14 +233,13 @@ class ReboundEngine:
 
     # ── INTERNAL HELPERS ─────────────────────────────────────
 
-    def _configure_collisions(self):
-        # Function pointers are not carried over by sim.copy()
+    def _configure_collisions(self, sim):
         if self._collisions_enabled:
-            self.sim.collision         = "direct"
-            self.sim.collision_resolve = "merge"
+            sim.collision         = "direct"
+            sim.collision_resolve = "merge"
             # Merging is inelastic: count the lost energy so that energy_drift
             # keeps measuring the integrator, not the physics of the merger.
-            self.sim.track_energy_offset = 1
+            sim.track_energy_offset = 1
 
     def _finish_loading(self, scenario, info):
         """Name particles, snapshot t=0 and record reference quantities."""
@@ -238,7 +250,7 @@ class ReboundEngine:
             self._info_by_name[f"p{i}"] = body
         self.sim.move_to_com()
         self.initial_scenario = scenario
-        self._initial_state = self.sim.copy()
+        self._initial_state = self._copy_sim(self.sim)
         self._pending_burns = list(scenario.get("maneuvers", []))
         self._events = []
         self.collisions = 0
@@ -433,7 +445,7 @@ class ReboundEngine:
         # Collision detection — merge bodies on contact
         self._collisions_enabled = bool(scenario.get("collisions", True))
         estimate_sizes = scenario.get("collisions") is True and units == "solar"
-        self._configure_collisions()
+        self._configure_collisions(self.sim)
 
         # Timestep (only for fixed-step integrators)
         if integrator in ("whfast", "leapfrog", "saba", "mercurius"):
@@ -665,24 +677,25 @@ class ReboundEngine:
     def get_trajectories(self, duration, n_points=200):
         """
         Compute future trajectories for all bodies without modifying current simulation.
-        Returns list of trajectory arrays (one per body).
+        Returns list of trajectory arrays (one per body). The array of a body
+        that merges into another one ends there.
         """
         if self.sim is None:
             return []
         
         # Save current state
-        sim_copy = self.sim.copy()
+        sim_copy = self._copy_sim(self.sim)
         
         dt = duration / n_points
-        trajectories = [[] for _ in range(self.sim.N)]
+        trajectories = {p.name: [] for p in self.sim.particles}
         
         t_copy = sim_copy.t
         for step in range(n_points):
             sim_copy.integrate(t_copy + step * dt)
-            for i, p in enumerate(sim_copy.particles):
-                trajectories[i].append((round(p.x, 4), round(p.y, 4)))
+            for p in sim_copy.particles:      # a merger reorders them
+                trajectories[p.name].append((round(p.x, 4), round(p.y, 4)))
         
-        return trajectories
+        return list(trajectories.values())
 
 
 # ── SCENARIO TEMPLATES ───────────────────────────────────────
