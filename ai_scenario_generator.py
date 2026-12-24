@@ -398,8 +398,8 @@ def _match_builtin(req):
     planets = sorted((p for p in PLANET_HORIZONS if _has(req, p)), key=req.find)
 
     # Lagrange point / Trojan asteroid. Before Earth-Moon: "earth moon L4".
-    if _has(req, "lagrange", "lagrangian", "trojan"):
-        m = re.search(r"\bl([1-5])\b", req)
+    m = re.search(r"\bl([1-5])\b", req)
+    if m or _has(req, "lagrange", "lagrangian", "trojan"):
         secondary = "Jupiter"
         if _has(req, "moon"):
             secondary = "Moon"

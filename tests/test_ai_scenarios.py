@@ -87,3 +87,10 @@ def test_two_bad_replies_give_an_explanation(replies):
     replies += ["I cannot do that", "{}"]
     r = gen.get_scenario("a strange dwarf with one world")
     assert not r["ok"] and "did not produce a usable scenario" in r["error"]
+
+
+@pytest.mark.parametrize("request_text, expected", [
+    ("Earth L2", "Earth L2"), ("sun-jupiter l5", "Jupiter L5"), ("earth moon L4", "Moon L4")])
+def test_a_bare_lagrange_label_is_enough(request_text, expected):
+    r = gen.get_scenario(request_text)
+    assert r["source"] == "builtin" and expected in r["scenario"]["name"]
