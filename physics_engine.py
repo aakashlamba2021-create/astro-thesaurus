@@ -1,6 +1,11 @@
 import numpy as np
 import json
 
+DAYS_PER_YEAR = 365.25                       # Julian year
+AU_KM = 149_597_870.7
+AU_PER_DAY_TO_KM_S = AU_KM / 86_400.0        # 1 AU/day  = 1731.46 km/s
+AU_PER_YR_TO_KM_S = AU_PER_DAY_TO_KM_S / DAYS_PER_YEAR   # 1 AU/yr = 4.7405 km/s
+
 # Real orbital elements for all 8 planets
 SOLAR_SYSTEM = {
     "mercury": {"a":0.387,"e":0.2056,"i":7.00, "period":87.97,  "color":"#b5b5b5","mass":0.055},
@@ -58,9 +63,9 @@ def compute_orbit(body_name, duration_days=365, steps=500):
     x = r * np.cos(nu)
     y = r * np.sin(nu)
 
-    # Orbital speed via vis-viva (AU/day)
+    # Orbital speed via vis-viva: AU/yr, then converted to AU/day
     GM = 4 * np.pi**2  # AU^3/yr^2
-    v = np.sqrt(GM * (2/r - 1/a)) * (365.25 / (2 * np.pi))
+    v = np.sqrt(GM * (2/r - 1/a)) / DAYS_PER_YEAR
 
     return {
         "body": body_name,
@@ -77,15 +82,22 @@ def compute_orbit(body_name, duration_days=365, steps=500):
             "perihelion_au": round(a * (1 - e), 4),
             "aphelion_au": round(a * (1 + e), 4),
             "max_speed_au_day": round(float(np.max(v)), 6),
-            "min_speed_au_day": round(float(np.min(v)), 6)
+            "min_speed_au_day": round(float(np.min(v)), 6),
+            "max_speed_km_s": round(float(np.max(v)) * AU_PER_DAY_TO_KM_S, 2),
+            "min_speed_km_s": round(float(np.min(v)) * AU_PER_DAY_TO_KM_S, 2)
         }
     }
 
 def compute_hohmann(body1="earth", body2="mars"):
-    """Compute Hohmann transfer between two planets"""
-    b1 = SOLAR_SYSTEM.get(body1)
-    b2 = SOLAR_SYSTEM.get(body2)
-    if not b1 or not b2:
+    """
+    Compute Hohmann transfer between two planets.
+
+    Heliocentric leg only: circular coplanar planet orbits, no planetary
+    escape/capture burns. delta_v* are AU/yr; *_km_s are the same in km/s.
+    """
+    b1 = SOLAR_SYSTEM.get(body1.lower())
+    b2 = SOLAR_SYSTEM.get(body2.lower())
+    if not b1 or not b2 or b1 is b2:
         return None
 
     r1 = b1["a"]
@@ -122,6 +134,9 @@ def compute_hohmann(body1="earth", body2="mars"):
         "delta_v1": round(dv1, 4),
         "delta_v2": round(dv2, 4),
         "total_delta_v": round(dv1 + dv2, 4),
+        "delta_v1_km_s": round(dv1 * AU_PER_YR_TO_KM_S, 3),
+        "delta_v2_km_s": round(dv2 * AU_PER_YR_TO_KM_S, 3),
+        "total_delta_v_km_s": round((dv1 + dv2) * AU_PER_YR_TO_KM_S, 3),
         "transfer_days": round(T, 1),
         "transfer_x": x_t,
         "transfer_y": y_t
