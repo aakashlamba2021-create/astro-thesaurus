@@ -16,6 +16,7 @@ from pydantic import BaseModel
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 import config
+from local_access import LocalHostOnly
 
 PORT = 8001     # beside websocket_server.py on 8000
 
@@ -23,6 +24,7 @@ app = FastAPI(title="Astro Thesaurus RAG API")
 app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS,
                    allow_origin_regex=config.LOCAL_ORIGIN_REGEX,
                    allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(LocalHostOnly)       # added last, so it runs first
 
 
 class ChatRequest(BaseModel):

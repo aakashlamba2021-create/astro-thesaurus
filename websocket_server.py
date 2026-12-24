@@ -30,6 +30,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 import config
 import simulation_service
+from local_access import LocalHostOnly
 
 log = logging.getLogger("astro.server")
 
@@ -37,6 +38,7 @@ app = FastAPI(title="Astro Thesaurus — REBOUND Server")
 app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS,
                    allow_origin_regex=config.LOCAL_ORIGIN_REGEX,
                    allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(LocalHostOnly)       # added last, so it runs first
 
 _BASE = os.path.dirname(os.path.abspath(__file__))
 

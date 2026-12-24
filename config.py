@@ -23,4 +23,7 @@ HOST = os.environ.get("ASTRO_HOST", "127.0.0.1")
 PORT = int(os.environ.get("ASTRO_PORT", "8000"))
 CORS_ORIGINS = [o.strip().rstrip("/") for o in
                 os.environ.get("ASTRO_CORS_ORIGINS", "").split(",") if o.strip()]
+# Host names, besides this computer's own, under which the servers may be opened
+ALLOWED_HOSTS = {h.strip().lower().rstrip(".") for h in
+                 os.environ.get("ASTRO_ALLOWED_HOSTS", "").split(",") if h.strip()}
 LOCAL_ORIGIN_REGEX = r"https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?"

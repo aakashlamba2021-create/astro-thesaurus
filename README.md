@@ -170,6 +170,7 @@ Set environment variables before starting the server; defaults are in `config.py
 | `ASTRO_OLLAMA_TIMEOUT` | `120` | Seconds to wait for an answer |
 | `ASTRO_HOST` / `ASTRO_PORT` | `127.0.0.1` / `8000` | `0.0.0.0` makes the server reachable from the network. It has no login |
 | `ASTRO_CORS_ORIGINS` | empty | Extra page origins allowed to use the API, comma-separated |
+| `ASTRO_ALLOWED_HOSTS` | empty | Host names, comma-separated, under which a network server may be opened, e.g. `mypc.lan`. `localhost` always works, and so does the IP address when `ASTRO_HOST` opens the server to the network |
 | `ASTRO_CHROMA_PATH` | `chroma_db/` in the project | Database folder |
 
 More exoplanets in the database: `python rebuild_balanced.py --exoplanets 1000`

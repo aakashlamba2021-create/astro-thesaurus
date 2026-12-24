@@ -323,6 +323,42 @@ def test_other_websites_cannot_open_the_stream(client):
         assert start(ws)
 
 
+LOCAL_HOSTS = ["localhost", "localhost:8000", "LOCALHOST:3000", "127.0.0.1", "127.0.0.1:8123", "[::1]", "[::1]:8000"]
+FOREIGN_HOSTS = ["evil.example", "evil.example:8000", "localhost.evil.example", "127.0.0.1.evil.example:8000",
+                 "evil.example:80:80", "192.168.1.5:8000", ""]
+
+
+def _opens(client, host):
+    """(HTTP status, whether the stream opens) when the page itself comes from that host."""
+    status = client.get("/api/examples", headers={"Host": host}).status_code
+    try:
+        with client.websocket_connect("/ws/sim", headers={"Host": host, "Origin": f"http://{host}"}) as ws:
+            return status, bool(start(ws))
+    except WebSocketDisconnect:
+        return status, False
+
+
+@pytest.mark.parametrize("host", LOCAL_HOSTS)
+def test_local_host_names_work_on_any_port(client, host):
+    assert _opens(client, host) == (200, True)
+
+
+@pytest.mark.parametrize("host", FOREIGN_HOSTS)
+def test_foreign_host_names_are_refused(client, host):
+    # DNS rebinding: the page's own domain points at this computer
+    assert _opens(client, host) == (400, False)
+    with TestClient(api_server.app) as legacy:
+        assert legacy.get("/api/bodies", headers={"Host": host}).status_code == 400
+
+
+def test_a_network_server_answers_to_its_address_and_configured_names(client, monkeypatch):
+    monkeypatch.setattr(config, "HOST", "0.0.0.0")
+    monkeypatch.setattr(config, "ALLOWED_HOSTS", {"mypc.lan"})
+    for host in ("192.168.1.5:8000", "[fe80::1]:8000", "mypc.lan:8000", "localhost:8000"):
+        assert _opens(client, host) == (200, True)
+    assert _opens(client, "evil.example") == (400, False)
+
+
 def test_horizons_outage_falls_back_and_says_so(client):
     with client.websocket_connect("/ws/sim") as ws:
         data = start(ws, "solar system")["data"]
