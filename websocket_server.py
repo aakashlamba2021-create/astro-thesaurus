@@ -44,6 +44,7 @@ _BASE = os.path.dirname(os.path.abspath(__file__))
 
 MAX_PROMPT_CHARS = 2000
 MAX_WS_MESSAGE_CHARS = 200_000
+NOTHING_RUNNING = "Nothing is running"      # the page looks for this text
 
 # Preparing a scenario can wait minutes for the language model or for NASA. It has
 # its own threads, so it cannot use up the ones that advance running simulations.
@@ -212,18 +213,19 @@ class SimulationSession:
             self.playing = False
             await self.send("status", message="Paused")
 
+        elif action in ("resume", "reset", "get_elements", "get_accuracy") and not self.engine:
+            await self.send("status", message=NOTHING_RUNNING)
+
         elif action == "resume":
-            if self.engine:
-                self.playing = True
-                self.next_frame = time.monotonic()
-                await self.send("status", message="Resumed")
+            self.playing = True
+            self.next_frame = time.monotonic()
+            await self.send("status", message="Resumed")
 
         elif action == "reset":
-            if self.engine:
-                self.playing = False
-                self.engine.reset()
-                await self.send("frame", data=self.engine.get_frame())
-                await self.send("status", message="Reset")
+            self.playing = False
+            self.engine.reset()
+            await self.send("frame", data=self.engine.get_frame())
+            await self.send("status", message="Reset")
 
         elif action == "set_speed":
             speed = _finite(msg.get("multiplier", 1.0), "multiplier", 0.01, 100)
@@ -239,11 +241,10 @@ class SimulationSession:
             await self.send("status", message="Stopped")
 
         elif action == "get_elements":
-            if self.engine:
-                await self.send("elements", data=self.engine.get_orbital_elements())
+            await self.send("elements", data=self.engine.get_orbital_elements())
 
         elif action == "get_accuracy":
-            if self.engine and not self.checking:
+            if not self.checking:
                 # May query Horizons for several seconds, so it gets its own
                 # copy and the simulation keeps running
                 self.checking = True
@@ -358,6 +359,7 @@ async def websocket_sim(websocket: WebSocket):
         {"type": "accuracy", "data": {...}}
         {"type": "error",    "message": "..."}      the connection stays open
         {"type": "status",   "message": "Generating scenario..."}
+             "Nothing is running" answers an action that needs a simulation
 
     A new "start" or a "stop" cancels a scenario that is still being prepared.
     """

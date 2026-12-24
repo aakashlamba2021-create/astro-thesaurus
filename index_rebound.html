@@ -1890,6 +1890,22 @@
       btn.className = on ? 'btn on' : 'btn';
     }
 
+    // The server no longer has a simulation: forget its last frame too, or the
+    // controls would act on something that does not exist
+    function clearSimulation() {
+      setPlaying(false); setChecking(false);
+      simState.lastFrame = null; simState.currentBodies = [];
+      simState.scenarioName = ''; simState.epoch = null;
+      resetView();
+      if (mode3D) sync3DBodies([]);
+      else redraw();
+      [['hs-sc', '—'], ['hs-bd', '0'], ['hs-t', '0.000'], ['hud-sc', 'Awaiting simulation'], ['hud-info', 'Enter a prompt above'],
+      ['hud-int', ''], ['hud-date', ''], ['hud-scale', ''], ['hud-desc', ''], ['watermark', 'REBOUND'],
+      ['energy-badge', 'ΔE/E: —']].forEach(function (kv) { document.getElementById(kv[0]).textContent = kv[1]; });
+      document.getElementById('energy-badge').style.color = '';
+      document.getElementById('empty-state').style.display = '';
+    }
+
     // Calls onOpen with a working connection, opening one if needed
     function connectWS(onOpen) {
       if (ws && ws.readyState === 1) { onOpen(); return; }
@@ -1914,13 +1930,20 @@
     }
 
     function handleWsMessage(msg) {
-      if (msg.type === 'status') {
+      if (msg.type === 'status' && msg.message === 'Nothing is running') {
+        if (!loading) clearSimulation();
+        setStatus(loading ? 'spin' : 'ok', loading ? 'Still preparing the simulation…' : 'Nothing is running. Start a simulation first');
+      }
+      else if (msg.type === 'status') {
         var done = /^(Paused|Resumed|Reset|Stopped)$/.test(msg.message);
+        // A scenario may still have arrived after Cancel was pressed
+        if (msg.message === 'Stopped' && !loading) clearSimulation();
         setStatus(done ? 'ok' : 'spin', msg.message);
       }
       else if (msg.type === 'error') {
         // The server pauses a simulation that fails, and keeps the connection
-        if (loading || /^Simulation error/.test(msg.message)) setPlaying(false);
+        if (loading) clearSimulation();          // a failed start has ended the previous one
+        else if (/^Simulation error/.test(msg.message)) setPlaying(false);
         setLoading(false);
         setStatus('err', msg.message); addMsg('err', msg.message, null);
       }
@@ -2131,6 +2154,7 @@
     document.getElementById('sim-go').addEventListener('click', function () {
       if (loading) {
         setLoading(false);
+        clearSimulation();
         if (!wsSend({ action: 'stop' })) setStatus('ok', 'Cancelled');
         return;
       }

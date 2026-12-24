@@ -171,6 +171,23 @@ def test_bad_messages_do_not_end_the_session(client, raw):
         assert start(ws)["data"]["N"] == 2
 
 
+@pytest.mark.parametrize("before", [[], ["start", "stop"]])
+def test_actions_without_a_simulation_are_answered(client, before):
+    with client.websocket_connect("/ws/sim") as ws:
+        for action in before:
+            ws.send_json({"action": action, "prompt": "earth moon"})
+        if before:
+            until_status(ws, "Stopped")
+        for action in ("resume", "reset", "get_elements", "get_accuracy"):
+            ws.send_json({"action": action})
+        ws.send_json({"action": "pause"})           # always answered, so a silent server cannot hang the test
+        replies = []
+        while "Paused" not in replies:
+            replies.append(ws.receive_json()["message"])
+        assert replies == ["Nothing is running"] * 4 + ["Paused"]
+        assert start(ws)["data"]["N"] == 2
+
+
 def test_failed_request_leaves_the_session_usable(client):
     with client.websocket_connect("/ws/sim") as ws:
         ws.send_json({"action": "start", "prompt": "five drunk pulsars"})
