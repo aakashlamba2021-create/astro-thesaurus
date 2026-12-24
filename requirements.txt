@@ -1,8 +1,10 @@
 fastapi==0.141.1
 uvicorn[standard]==0.52.3
 chromadb==1.5.9
+tokenizers<1.0  # chromadb 1.5.9 uses an API that tokenizers 1.0 removed
 pydantic==2.13.4
-numpy==2.5.2
+numpy==2.5.2; python_version >= "3.12"
+numpy==2.4.3; python_version < "3.12"  # last series that supports Python 3.11
 matplotlib==3.11.1
 requests==2.34.2
 rebound==5.1.1

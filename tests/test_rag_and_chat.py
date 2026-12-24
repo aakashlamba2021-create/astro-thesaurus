@@ -1,0 +1,206 @@
+"""Retrieval, intent parsing and chat answers. No network, database or Ollama needed."""
+import pytest
+
+import add_concept
+import chat_service
+import config
+import intent_parser
+import knowledge_base
+import ollama_client
+import query_rag
+from ollama_client import OllamaError
+
+
+@pytest.fixture
+def no_database(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "CHROMA_PATH", str(tmp_path / "missing"))
+    query_rag.reset_connection()
+    yield tmp_path / "missing"
+    query_rag.reset_connection()
+
+
+@pytest.fixture
+def model(monkeypatch):
+    """Replaces Ollama. Set .reply to a string or an exception; .prompts records calls."""
+    class Fake:
+        reply = OllamaError("unavailable", "Ollama is not running")
+        prompts = []
+
+        def __call__(self, prompt, system=None, **_):
+            self.prompts.append(prompt)
+            if isinstance(self.reply, Exception):
+                raise self.reply
+            return self.reply
+    fake = Fake()
+    fake.prompts = []
+    monkeypatch.setattr(ollama_client, "generate", fake)
+    return fake
+
+
+class FakeCollection:
+    """Returns fixed (id, distance) hits built from the curated notes."""
+    def __init__(self, hits):
+        self.hits = hits
+
+    def query(self, query_texts, n_results, where=None):
+        hits = [h for h in self.hits if not where or knowledge_base.BY_ID[h[0]]["type"] == where["type"]]
+        docs = [knowledge_base.BY_ID[i] for i, _ in hits[:n_results]]
+        return {"ids": [[d["id"] for d in docs]], "documents": [[d["text"] for d in docs]],
+                "metadatas": [[{"type": d["type"], "source": "notes"} for d in docs]],
+                "distances": [[dist for _, dist in hits[:n_results]]]}
+
+    def count(self):
+        return len(self.hits)
+
+
+# ── DOMAIN CHECK ──────────────────────────────────────────────
+
+@pytest.mark.parametrize("text", ["Explain vis-viva", "What is escape velocity?", "apsidal precession",
+                                  "Tell me about TRAPPIST-1", "How do binary stars orbit?", "What are comets?"])
+def test_orbital_questions_are_accepted(text):
+    assert query_rag.is_orbital_query(text)
+
+
+@pytest.mark.parametrize("text", ["best pizza topping", "start my car", "a sunny day", "weather today"])
+def test_other_questions_are_rejected(text):
+    assert not query_rag.is_orbital_query(text)
+
+
+# ── RETRIEVAL ─────────────────────────────────────────────────
+
+def test_missing_database_falls_back_to_notes_and_is_not_created(no_database):
+    found = query_rag.retrieve("What is the Roche limit?")
+    assert found["database"] is False and "rebuild_balanced.py" in found["message"]
+    assert "Roche" in found["documents"][0]["title"]
+    assert not no_database.exists()
+    assert query_rag.status()["ready"] is False
+    assert query_rag.query_rag("What is Mars orbital period?") is None
+
+
+def test_exact_dataset_row_comes_first(no_database):
+    first = query_rag.retrieve("What is the eccentricity of comet Halley?")["documents"][0]
+    assert first["type"] == "comet" and "0.96" in first["text"]
+    assert "Small-Body Database" in first["source"]
+
+
+def test_distant_matches_are_dropped(monkeypatch):
+    concepts = [d["id"] for d in knowledge_base.BY_ID.values() if d["type"] == "concept"]
+    monkeypatch.setattr(query_rag, "_collection", FakeCollection([(concepts[0], 0.8), (concepts[1], 1.3)]))
+    assert [d["id"] for d in query_rag.retrieve("orbit")["documents"]] == [concepts[0]]
+    monkeypatch.setattr(query_rag, "_collection", FakeCollection([(concepts[0], 1.6)]))
+    assert query_rag.retrieve("orbit")["documents"] == []
+
+
+def test_curated_ids_are_unique():
+    assert len(knowledge_base.BY_ID) == len(knowledge_base.CONCEPTS)
+
+
+def test_curated_facts():
+    by_title = {knowledge_base.title(d["text"]): d["text"] for d in knowledge_base.BY_ID.values()}
+    lagrange = next(t for name, t in by_title.items() if name.startswith("Lagrange"))
+    assert "L2" in next(line for line in lagrange.splitlines() if "Webb" in line)
+
+
+# ── INTENT ────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("text, expected", [
+    ("Simulate Mars orbit for 2 years", ("simulate", "mars", "orbit", 730)),
+    ("Show Earth to Mars transfer orbit", ("plot", "mars", "transfer", None)),
+    ("Hohmann transfer from Earth to Neptune", ("query", "neptune", "transfer", None)),
+    ("What is a Hohmann transfer?", ("explain", None, "transfer", None)),
+])
+def test_common_requests_need_no_model(model, text, expected):
+    r = intent_parser.parse_intent(text)
+    assert (r["intent"], r["body"], r["action"], r["duration_days"]) == expected
+    assert not model.prompts
+
+
+@pytest.mark.parametrize("reply", ["not json", '["a"]', '{"intent": 5, "duration_days": "soon"}',
+                                   OllamaError("timeout", "slow")])
+def test_bad_model_replies_give_a_valid_unknown_intent(model, reply):
+    model.reply = reply
+    r = intent_parser.parse_intent("tell me something nice")
+    assert r["intent"] == "unknown" and r["duration_days"] is None
+    assert set(r) == {"intent", "body", "action", "duration_days", "reference", "plot_type", "is_orbital"}
+
+
+# ── CHAT ──────────────────────────────────────────────────────
+
+LEGACY_KEYS = {"text", "plot", "data", "intent", "sim_prompt"}
+
+
+def test_off_topic_never_reaches_the_model(model):
+    r = chat_service.answer("best pizza topping")
+    assert LEGACY_KEYS <= set(r) and r["answer_type"] == "none" and not model.prompts
+
+
+def test_nothing_found_is_admitted_not_invented(model, monkeypatch):
+    monkeypatch.setattr(query_rag, "_collection", FakeCollection([]))
+    r = chat_service.answer("What is a supernova?")
+    assert r["answer_type"] == "none" and "won't guess" in r["text"]
+    assert not model.prompts
+
+
+def test_without_ollama_the_source_data_is_shown(model, no_database):
+    r = chat_service.answer("What is the Roche limit?")
+    assert r["answer_type"] == "database" and "Roche" in r["text"]
+    assert any("Ollama is not running" in n for n in r["notes"])
+    assert r["sources"][0]["n"] == 1 and r["model"] is None
+
+
+def test_transfer_values_are_calculated_and_given_to_the_model(model, no_database):
+    model.reply = "It takes 11182.2 days [1]."
+    r = chat_service.answer("Hohmann transfer from Earth to Neptune")
+    assert (r["data"]["from"], r["data"]["to"]) == ("earth", "neptune")
+    assert "CALCULATED" in model.prompts[-1] and "11182.2" in model.prompts[-1]
+    assert r["answer_type"] == "ai" and r["plot"]
+    assert r["sources"][0]["kind"] == "calculated" and r["sources"][0]["cited"]
+
+
+@pytest.mark.parametrize("text, pair", [
+    ("transfer to Mars from Earth", ("earth", "mars")), ("transfer from Mars to Earth", ("mars", "earth")),
+    ("transfer to Jupiter", ("earth", "jupiter")), ("transfer from Venus", ("venus", "earth")),
+    ("hohmann transfer", ("earth", "mars")),
+])
+def test_transfer_direction(text, pair):
+    assert chat_service._transfer_pair(text)[:2] == pair
+
+
+def test_invented_citations_and_numbers_are_caught(model, no_database):
+    model.reply = "Mars takes 687 days [1] and has mass 6.42e23 kg [9]."
+    r = chat_service.answer("What is Mars orbital period?")
+    assert "[1]" in r["text"] and "[9]" not in r["text"]
+    assert any("6.42e23" in n for n in r["notes"])
+    assert not any("687" in n for n in r["notes"])
+
+
+def test_partial_orbit_is_not_labelled_with_apsides(model, no_database, monkeypatch):
+    import matplotlib.axes
+    import physics_engine
+    import visualizer
+    labels = []
+    monkeypatch.setattr(matplotlib.axes.Axes, "annotate", lambda self, text, *a, **k: labels.append(text))
+    visualizer.plot_orbit(physics_engine.compute_orbit("mars", 100))
+    assert labels == []
+    visualizer.plot_orbit(physics_engine.compute_orbit("mars", 687))
+    assert labels == ["Perihelion", "Aphelion"]
+
+
+# ── OLLAMA CLIENT ─────────────────────────────────────────────
+
+def test_ollama_down_gives_a_clear_error(monkeypatch):
+    monkeypatch.setattr(config, "OLLAMA_BASE", "http://127.0.0.1:9")
+    with pytest.raises(OllamaError) as err:
+        ollama_client.generate("hi")
+    assert err.value.kind == "unavailable"
+    assert ollama_client.status()["running"] is False
+
+
+@pytest.mark.parametrize("text, ok", [('```json\n{"a": 1}\n```', True), ('Sure: {"a": 1} done', True),
+                                      ("none", False), ('{"a": ', False)])
+def test_extract_json(text, ok):
+    if ok:
+        assert ollama_client.extract_json(text) == {"a": 1}
+    else:
+        with pytest.raises(ValueError):
+            ollama_client.extract_json(text)
