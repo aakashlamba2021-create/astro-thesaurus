@@ -1,4 +1,4 @@
-# Astro Thesaurus v2.0 — Technical Document
+# Astro Thesaurus v2.1 — Technical Document
 
 **Document Version:** 2.1  
 **Date:** December 24, 2026  
@@ -26,7 +26,7 @@
 
 ## 1. System Overview
 
-Astro Thesaurus v2.0 is a real-time orbital mechanics platform combining:
+Astro Thesaurus v2.1 is a real-time orbital mechanics platform combining:
 
 - **N-body physics simulation** using the REBOUND integrator, streamed at 30 FPS over WebSocket
 - **RAG (Retrieval-Augmented Generation) chatbot** backed by ChromaDB and a local model via Ollama (Llama 3.1 by default), with numbered sources
@@ -71,7 +71,7 @@ The system runs locally and needs no API keys. All AI inference runs through the
 |------|---------|----------|
 | 3000 | `server_v2.js` – optional static file server | HTTP |
 | 8000 | `websocket_server.py` – simulation & chat API (primary; serves `index_rebound.html`) | HTTP + WebSocket |
-| 8001 | `api_server.py` – chat-only API (legacy; serves `index_v2.html` only) | HTTP |
+| 8001 | `api_server.py` – chat-only API (legacy; used by `index_v2.html`, which it does not serve itself) | HTTP |
 | 11434 | Ollama – local LLM inference | HTTP |
 
 The three project servers listen on 127.0.0.1 unless `ASTRO_HOST` says otherwise.
@@ -85,6 +85,10 @@ Primary backend server (FastAPI): page, `/ws/sim` stream and REST API (sections 
 `SimulationSession` per connection. Language model, database, Horizons and integration calls run in worker
 threads, so a slow request does not delay other clients. A failed action produces an `error` message and
 leaves the connection usable.
+
+Scenarios are prepared in a pool of 8 threads of their own, so waiting for the language model or NASA cannot
+stop running simulations. A connection occupies at most two of them, and of further starts only the newest is
+kept. At most 16 slow REST calls run at once.
 
 ### `simulation_service.py`
 `prepare(prompt, custom_bodies)` turns a request into a loaded engine and a `data_source` label. If Horizons
@@ -178,6 +182,13 @@ Database builder. Fills a staging collection and swaps it in only when complete,
 ### `server_v2.js`
 Optional Node.js server for the two pages on port 3000. Serves only a fixed list of files, never the project folder.
 
+### `local_access.py`
+Refuses HTTP and WebSocket requests whose `Host` is not this server's (protection against DNS rebinding).
+`localhost`, `127.0.0.1` and `[::1]` work on any port; other names need `ASTRO_ALLOWED_HOSTS`.
+
+### `grounding.py`
+Compares each number and unit in a written answer with the retrieved data. Correct conversions count.
+
 ### `api_server.py`
 Legacy chat-only FastAPI server (port 8001), predating `websocket_server.py`.
 Serves `/api/chat` for `index_v2.html` only, through the same `chat_service.py` — no simulation streaming. New
@@ -200,9 +211,9 @@ work should go through `websocket_server.py`; this file is kept solely for
 | Curated notes (27 concepts, 1 comet) | 28 | Hand-written (`knowledge_base.py`) |
 | Solar system planets | 8 | Hand-written |
 | Exoplanets | 500 | NASA Exoplanet Archive (`datasets/exoplanets.csv`) |
-| Asteroids | 100 | MPC / JPL (`datasets/asteroids.json`) |
-| Jupiter Trojans | 100 | MPC (`datasets/trojan.json`) |
-| Comets | 500 | MPC (`datasets/comet.json`) |
+| Asteroids | 100 | JPL Small-Body Database (`datasets/asteroids.json`) |
+| Jupiter Trojans | 100 | JPL Small-Body Database (`datasets/trojan.json`) |
+| Comets | 500 | JPL Small-Body Database (`datasets/comet.json`) |
 
 Metadata schema per document:
 
@@ -286,7 +297,8 @@ nothing found? ──► says so, no model call
     ▼
 answer_with_rag()    numbered entries only ──► text with [n] citations
     ▼
-checks               citations of missing entries removed, unsupported numbers flagged
+checks               citations of missing entries removed; numbers compared with their units
+                     (grounding.py); an answer without citations is marked
 ```
 
 Without Ollama the retrieved and calculated entries are returned as they are. `answer_type` tells the four
@@ -327,7 +339,7 @@ Flybys, collisions and free fall use explicit `x, y, vx, vy`.
 
 | Key | REBOUND integrator | Best for |
 |-----|--------------------|----------|
-| `ias15` | IAS15 (adaptive RK) | Default; chaotic systems, close encounters |
+| `ias15` | IAS15 (15th-order Gauss-Radau, adaptive) | Default; chaotic systems, close encounters |
 | `whfast` | WHFast (symplectic) | Long-term planetary systems |
 | `mercurius` | MERCURIUS (hybrid) | Mixed: distant WHFast + nearby IAS15 |
 | `leapfrog` | Leapfrog | Fast, lower accuracy |
@@ -415,11 +427,12 @@ Example:
 | `frame` | Sent at the frame rate | `t`, `N`, `bodies[]`, `energy_drift`, `collision`, `events[]` |
 | `elements` | Orbital elements per body, with the `primary` it orbits | list |
 | `accuracy` | Accuracy report | `metrics`, `limitations`, … |
-| `status` | Human-readable progress message | `message` |
+| `status` | Human-readable progress message; "Nothing is running" answers an action that needs a simulation | `message` |
 | `error` | Error notification; the connection stays open | `message` |
 
 `data_source` is `{kind, label, epoch}` with kind `horizons`, `approximate`, `builtin`, `catalog`, `ai` or `editor`.
-Connections from web pages of other sites are refused (see `ASTRO_CORS_ORIGINS`).
+Connections from web pages of other sites are refused (see `ASTRO_CORS_ORIGINS`), and so are requests for
+foreign host names (`ASTRO_ALLOWED_HOSTS`).
 
 ---
 
@@ -606,13 +619,13 @@ collection without a full rebuild. `python add_concept.py id "text"` adds a note
 
 | File | Format | Contents |
 |------|--------|----------|
-| `datasets/exoplanets.csv` | NASA CSV | 5,000 + confirmed exoplanets (pl_name, pl_orbsmax, pl_orbeccen, pl_bmassj, hostname) |
-| `datasets/asteroids.json` | JSON array | MPC asteroid elements |
-| `datasets/trojan.json` | JSON array | Jupiter Trojan elements |
-| `datasets/comet.json` | JSON array | MPC comet orbital elements |
+| `datasets/exoplanets.csv` | NASA CSV | 6,107 confirmed exoplanets (pl_name, pl_orbsmax, pl_orbeccen, pl_bmassj, hostname) |
+| `datasets/asteroids.json` | JSON object | 1,000 asteroids from the JPL Small-Body Database, as `fields` and rows in `data` |
+| `datasets/trojan.json` | JSON object | 1,000 Jupiter Trojans, same source and layout |
+| `datasets/comet.json` | JSON object | 500 comets, same source and layout |
 | `datasets/planets_horizons.json` | JSON | 8 planet state vectors from JPL Horizons |
 | `datasets/mars_elements.json` | JSON | High-precision Mars orbital elements |
-| `datasets/small_body.json` | JSON array | Small body catalog |
+| `datasets/small_body.json` | JSON object | 5,000 small bodies, same source and layout |
 | `datasets/nearby_stars.csv` | CSV | Nearby star catalog (SIMBAD) |
 | `astro-data.json` | JSON | Aggregated reference data |
 

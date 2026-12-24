@@ -118,17 +118,18 @@ python benchmarks/integrator_comparison.py
 holds the full sampled series and `benchmarks/results/summary.md` the same
 table in Markdown.)
 
-**Reading the figure:** `ias15` (adaptive Runge-Kutta) holds energy at
+**Reading the figure:** `ias15` (15th-order Gauss-Radau with adaptive steps) holds energy at
 essentially double-precision floating-point noise (~10⁻¹⁶) for the full 50
 years. `whfast` (symplectic, fixed-step) settles to a small, *bounded* drift
 (~10⁻¹⁰) rather than growing — the expected symplectic signature: no secular
-energy drift, only bounded oscillation. `leapfrog` (lowest-order symplectic)
-shows the same bounded-oscillation character but roughly three orders of
-magnitude worse, consistent with its lower integration order. This matches
-the qualitative behavior described in the REBOUND paper (Rein & Liu 2012;
-Rein & Tamayo 2015) and is why `websocket_server.py` defaults new scenarios
-to `ias15` and only switches to `whfast` for long-duration, close-encounter-free
-planetary systems (see `rebound_engine.INTEGRATOR_GUIDE`).
+energy drift, only bounded oscillation. `leapfrog` shows the same
+bounded-oscillation character but is several hundred to ten thousand times
+worse. Both are second-order; `whfast` is better because it solves each planet's
+motion around the Sun exactly and approximates only the pull between the planets
+(Rein & Tamayo 2015; for `ias15` see Rein & Spiegel 2015).
+
+New scenarios use `ias15`. The program does not switch integrators by itself:
+another one is used only if a scenario names it.
 
 ## 4. What this does *not* validate
 
@@ -146,8 +147,9 @@ planetary systems (see `rebound_engine.INTEGRATOR_GUIDE`).
   and distances are the model's guesses — there is no "correct answer" for an arbitrary hot-Jupiter prompt.
 - **Written chat answers** are restricted to retrieved and calculated data by
   the prompt. The program removes citations of sources that do not exist and
-  flags numbers missing from the sources. It cannot detect a wrong statement
-  that contains no wrong number.
+  flags numbers that the sources do not contain with that unit. It cannot detect
+  a wrong statement that contains no wrong number, or a right number attached to
+  the wrong object.
 - **"Earth" from Horizons** is the Earth-Moon barycentre with the combined
   mass, because the query uses planetary-system barycentres.
 - **Collisions** merge bodies on contact using estimated radii where none are

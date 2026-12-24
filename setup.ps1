@@ -1,4 +1,4 @@
-# One-command environment setup for Astro Thesaurus v2.0 (Windows).
+# One-command environment setup for Astro Thesaurus v2.1 (Windows).
 # Run from the project folder:  powershell -ExecutionPolicy Bypass -File setup.ps1
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot

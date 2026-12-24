@@ -1,4 +1,4 @@
-# 🌌 Astro Thesaurus v2.0
+# 🌌 Astro Thesaurus v2.1
 
 **AI-powered orbital dynamics simulator with RAG-enhanced chatbot**
 
@@ -208,7 +208,7 @@ The note under the answer says which, and the command that fixes it.
 Measured on one Windows 11 laptop, as orientation only:
 
 - Simulation: about 1 ms of physics per frame for the solar system, streamed at 30 FPS
-- Document search: about 0.5 s per question
+- Document search: under 0.1 s per question, after about 2 s for the first one
 - Written answers: about 15 s to a minute with a 7B model, depending mostly on the hardware
 - Energy conservation: |ΔE/E| < 10⁻¹⁴ for `ias15` over 50 years — see [VALIDATION.md](VALIDATION.md).
   This is numerical error only, not agreement with the real solar system
@@ -246,6 +246,8 @@ astro-thesaurus/
 ├── add_concept.py            # Adds or updates notes without a rebuild
 ├── intent_parser.py          # Request parsing, answer prompt
 ├── ollama_client.py          # All calls to Ollama
+├── grounding.py              # Compares numbers in answers with the sources
+├── local_access.py           # Refuses requests for foreign host names
 ├── index_rebound.html        # Primary frontend
 ├── index_v2.html             # Legacy frontend; its animation is illustrative, not REBOUND
 ├── server_v2.js              # Optional static file server

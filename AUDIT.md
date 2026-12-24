@@ -18,7 +18,7 @@ New response fields were added next to the old ones. No runtime dependency was a
 
 | Problem and effect | Fix | Files | Covered by |
 |---|---|---|---|
-| **Any file could be downloaded** through the static server: `/../` left the project folder, `/.git/config` and source code were served, on all network interfaces (reproduced) | Fixed list of files; listens on 127.0.0.1 | `server_v2.js` | `test_static_server_exposes_nothing_else` |
+| **Any file could be downloaded** through the static server: `/../` left the project folder, `/.git/config` and source code were served, on all network interfaces (reproduced) | Fixed list of files; listens on 127.0.0.1 | `server_v2.js` | `test_static_server_cannot_be_left`, `test_static_server_exposes_nothing_else` |
 | **Fresh installs could not build the database**: ChromaDB 1.5.9 pulls in tokenizers 1.0, which removed a function it uses (reproduced) | `tokenizers<1.0` | `requirements.txt` | Clean Windows install and build |
 | **Hohmann transfer broke after one step**: spacecraft placed inside Earth, energy −∞, all bodies NaN (reproduced) | Massless spacecraft, correct phase angle, arrival burn, all eight planets | `rebound_engine.py` | `test_scenario_correctness.py` |
 | **Eccentric binary flew apart**: e = 0.5 became e = 2.0, 322 AU apart after 50 years (reproduced) | Correct starting speeds | `rebound_engine.py` | same |
@@ -44,7 +44,7 @@ New response fields were added next to the old ones. No runtime dependency was a
 
 | Problem and effect | Fix |
 |---|---|
-| Curated notes contained wrong formulas and facts (James Webb at L1); 12 of 18 IDs in `add_concept.py` collided | One checked list in `knowledge_base.py`, unique IDs, update instead of add |
+| Curated notes contained wrong formulas and facts (James Webb at L1, gravity assist, Roche limit); 12 of 18 IDs in `add_concept.py` collided | One checked list in `knowledge_base.py`, unique IDs, update instead of add |
 | No Horizons timeout or fallback | 20 s timeout, labelled approximate positions |
 | Collisions never happened because radii were always 0 | Estimated radii where collisions are requested |
 | 3D view showed an invented sine wave as height | Real z; flat systems look flat |
@@ -59,6 +59,43 @@ New response fields were added next to the old ones. No runtime dependency was a
 Wrong port in the `api_server.py` banner; perihelion and aphelion marked on partial orbits; hardcoded model and
 version labels; documentation of endpoints that do not exist.
 
+### Found in the second review of v2.1
+
+These faults were in v2.1 itself. Each fix has a test that fails without it.
+
+| Problem and effect | Fix | Covered by |
+|---|---|---|
+| "Transfer from Earth to Pluto" ran Mars → Earth, "mars L4" showed Jupiter, extra bodies were dropped | One from/to rule for chat and simulator; anything unsupported is explained or goes to the model | `test_request_routing.py` |
+| Many slow starts froze other clients (no frames for 12 s) | Separate threads, limit per connection | `test_many_slow_starts_…`, `test_health_answers_…` |
+| A website could reach the local server through DNS rebinding | Host names are checked | `test_foreign_host_names_are_refused` |
+| After Cancel, Pause and Accuracy got no reply and stayed stuck | The server answers, the page returns to its empty state | `test_actions_without_a_simulation_…`, `test_controls_…` |
+| An accuracy report could describe the previous simulation | Reports belong to one start | `test_accuracy_of_a_replaced_…` |
+| Copies of a simulation raised an error on contact instead of merging | Collision settings and burns are copied; the hidden warning is visible again | `test_snapshot_merges_…`, `test_trajectories_…` |
+| Every search loaded its model from disk; every question waited for a stopped Ollama twice | Model kept in memory; "off" is remembered for 10 s | `test_the_embedding_model_is_loaded_once`, `test_ollama_being_off_…` |
+| The number check accepted "687 kg" from "687 days" | Numbers are compared with units | `test_a_number_with_the_wrong_unit_is_caught` |
+| Overlapping NASA downloads could redirect the program's output for good | One download at a time | `test_overlapping_horizons_downloads` |
+| Facts of the v2.0 notes were missing | Restored after a check, see below | `test_facts_of_the_original_notes_…` |
+
+The first v2.1 notes left out facts from `add_concept.py`. They are back, with the source of each:
+
+| Fact | v2.0 | Now | Source |
+|---|---|---|---|
+| Inclination of Mars, Jupiter, Saturn | 1.850°, 1.304°, 2.485° | 1.85°, 1.304°, 2.486° | NASA NSSDC fact sheets |
+| Phobos, Deimos: orbital period | 7.65 h, 30.3 h | same | same (0.31891 and 1.26244 days) |
+| Earth: perihelion, aphelion | 0.983, 1.017 AU | same | same |
+| Moon: orbital period | 27.32 days | same | same |
+| Saturn: mean speed | 9.68 km/s | 9.67 km/s | same |
+| Sun: escape velocity | 617.5 km/s | 617.6 km/s | same |
+| Jupiter's moons | 95 | 115 (2026) | science.nasa.gov |
+| Saturn's moons | not given | 293 (August 2026) | science.nasa.gov |
+| Saturn's rings: extent | 282,000 km | same | science.nasa.gov |
+| New Horizons passed Jupiter for a gravity assist | yes | same | science.nasa.gov |
+| Jupiter Trojans | about 1 million | same, "larger than 1 km" added | Wikipedia, "Jupiter trojan"; an estimate |
+
+The months of Earth's perihelion and aphelion and the near 5:2 ratio of Jupiter and Saturn were recalculated.
+The date of the figure-8 paper and the short statements on tides and perturbations are general textbook
+knowledge and were not looked up again.
+
 ## 3. Behaviour that changed
 
 - Servers listen on this computer only. Use `ASTRO_HOST=0.0.0.0` for network access. Pages opened directly as
@@ -68,6 +105,30 @@ version labels; documentation of endpoints that do not exist.
 - Prograde orbits now run anticlockwise on screen, the usual convention. Before, the view was mirrored.
 - Plots without a stated duration show one full orbit instead of 365 days.
 - Unusual orbits are no longer "corrected".
+- Requests the built-in scenarios do not cover are explained or sent to the language model. Before, a similar
+  scenario ran. Without Ollama, "TRAPPIST-1 with a black hole" therefore gives a message.
+- A server opened to the network answers to its IP address; other names need `ASTRO_ALLOWED_HOSTS`.
+- Cancel and a failed start clear the page. `resume`, `reset`, `get_elements` and `get_accuracy` answer
+  "Nothing is running" when that is the case.
+- Chat answers without citations carry a note, and small numbers with a unit are checked too.
+- `python query_rag.py` exits with 1 when the database cannot be used.
+- NASA Live starts a simulation on the server. The page no longer calls `/api/horizons`, which still works.
+- The distance scale becomes logarithmic when the outermost body is more than 8 times as far out as the
+  innermost. Before, it depended on a span of 2 AU.
+
+Scientific assumptions that differ from v2.0:
+
+- **Hohmann transfer:** the planets' gravity is switched off, as the textbook formula assumes. The spacecraft
+  has no mass. Escape and capture are not included.
+- **Gravitational constant:** scenarios use REBOUND's value, 4 × 10⁻⁵ away from 4π². `physics_engine.py`,
+  which calculates the chat's answers, still uses 4π².
+- **Lagrange points:** the test body has no mass; before, it had 10⁻¹² solar masses.
+- **Custom bodies** without a `physical_radius` get an estimated size, so they can merge on contact.
+- **Orbital elements** refer to the body that is really orbited, which `primary` names, not always the first one.
+- **`energy_drift`** is measured against the kinetic energy for orbits close to escape, where the total energy
+  is nearly zero, and per orbiting body when all of them are massless. `overall` can be `null`.
+- **Exoplanet masses** come from the archive's "best mass" column. For many planets that is a minimum mass
+  (M sin i). The program does not say so.
 
 ## 4. Your decision needed
 
@@ -101,6 +162,8 @@ Suggested order: export, date selection, charts, then the editor with inclinatio
 
 ## 6. Not verified
 
+- The database has to be updated once for the restored facts to be found by meaning: `python add_concept.py`.
+  Planet notes are read directly and need nothing.
 - Llama 3.1, the default model, was not installed here. Model paths were tested with `qwen2.5-coder:7b`.
 - `setup.sh` was only syntax-checked, and the new CI workflow has not run. Tested on Windows 11 only.
 - Video recording produces playable files with moving content in 2D and 3D. Smoothness was not judged: the test
