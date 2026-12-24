@@ -39,7 +39,7 @@ def model(monkeypatch):
     ("Earth-to-Neptune transfer orbit", "Earth", "Neptune"),
     ("go to the planet Mars from Venus with a Hohmann transfer", "Venus", "Mars"),
     ("with Jupiter in view, transfer from Earth to Saturn", "Earth", "Saturn"),
-    ("hohmann transfer", "Earth", "Mars"),
+    ("hohmann transfer", "Earth", "Mars"), ("transfer to Mars to study its rocks", "Earth", "Mars"),
 ])
 def test_chat_and_simulator_agree_on_the_direction(text, origin, target):
     name = get_scenario(text)["scenario"]["name"]

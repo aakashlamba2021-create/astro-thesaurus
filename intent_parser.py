@@ -50,7 +50,8 @@ _FILLER = r"[\s-]+(?:the\s+)?(?:planet\s+)?"
 # After "from"/"to", these do not name a place
 _NOT_A_PLACE = (r"an?|the|another|other|one|its|their|his|her|my|your|this|that|orbits?|planets?|low|lower|high|"
                 r"higher|inner|outer|get|go|fly|travel|move|reach|calculate|compute|find|show|see|simulate|"
-                r"launch|send|be|do|make|use|save|where|here|there|scale|start|scratch|circular|elliptical")
+                r"launch|send|be|do|make|use|save|study|explore|visit|see|learn|where|here|there|scale|start|scratch|"
+                r"first|today|now|rest|circular|elliptical|" + "|".join(BODIES))
 
 
 class UnsupportedTransfer(ValueError):
@@ -88,8 +89,8 @@ def transfer_endpoints(text):
     if not other and len(planets) < 2:
         other = re.search(rf"(?!\bsun\b)\b({_OTHER_PLACES})\b", low)
     if not other and len(planets) == 1:       # "from Earth to Kepler-22"
-        other = re.search(rf"\b(?:from|{_TO})\s+(?!(?:the\s+)?(?:planet\s+)?(?:{'|'.join(BODIES)})\b)"
-                          rf"(?!(?:{_NOT_A_PLACE})\b)([a-z][\w-]*)", low)
+        other = re.search(rf"\b(?:from{_FILLER}{planets[0]}\s+{_TO}|{_TO}{_FILLER}{planets[0]}\s+from)\s+"
+                          rf"(?:the\s+)?(?!(?:{_NOT_A_PLACE})\b)([a-z][\w-]*)", low)
     if other:
         raise UnsupportedTransfer(
             f"Transfers can only be calculated between two of the eight planets, not for {other.group(1)!r}. "
