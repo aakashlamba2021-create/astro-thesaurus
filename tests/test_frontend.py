@@ -221,3 +221,39 @@ def test_the_example_system_is_accepted_by_the_server(tmp_path):
 ], ids=["same-name", "no-name", "no-mass", "open-orbit", "two-centres", "no-centre", "empty"])
 def test_the_editor_explains_what_is_wrong(tmp_path, change, words):
     assert words in evaluate(f"{change}; customBodies(editorBodies).error", tmp_path)
+
+
+# ── Bodies panel and Display menu ──
+
+def test_the_bodies_panel_lists_distances_and_follows_a_merger(tmp_path):
+    rows = """page.$('body-list').children.map(r => [r.children[1].textContent, r.children[2].textContent])"""
+    before = play(RUNNING + f"page.result = [{rows}, page.$('body-list-unit').textContent, page.$('detail-name').textContent]", tmp_path)
+    # Distances are measured from the dominating body, and an orbiting body is chosen first
+    assert before["result"] == [[["Star", ""], ["P", "1.000"]], "AU from Star", "P"]
+    after = play(RUNNING + "page.js('simState.currentBodies = simState.currentBodies.slice(0, 1); updateBodies(true)');"
+                 f"page.result = [{rows}, page.$('detail-name').textContent]", tmp_path)
+    assert after["result"] == [[["Star", ""]], "Star"]
+
+
+def test_body_facts_state_their_units(tmp_path):
+    body = "{name: 'Earth', mass: 3.003e-6, x: 1, y: 0, z: 0, vx: 0, vy: 6.28319, vz: 0}"
+    star = "{name: 'Sun', mass: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0}"
+    element = "{primary: 'Sun', a: 1, e: 0.0167, inc: 0, P: 1}"
+    solar, plain = evaluate(f"[true, false].map(s => {{ var b = [{star}, {body}]; return bodyFacts(b[1], mainBody(b), {element}, s); }})", tmp_path)
+    solar, plain = dict(solar), dict(plain)
+    assert solar["Distance from Sun"] == "1.000 AU" and solar["Speed"] == "29.79 km/s"      # Earth's mean speed: 29.78 km/s
+    assert solar["Period"] == "1.000 yr" and solar["Mass"] == "1.000 Earths"
+    assert plain["Distance from Sun"] == "1.000" and plain["Speed"] == "6.283"              # G = 1: no physical units
+
+
+def test_comparable_masses_have_no_main_body(tmp_path):
+    assert evaluate("mainBody([{name: 'A', mass: 1}, {name: 'B', mass: 0.8}])", tmp_path) is None
+
+
+@pytest.mark.parametrize("button, setting", [
+    ("btn-trail", "simState.showTrails"), ("btn-lbl", "simState.showLabels"), ("btn-glow", "simState.showGlow"),
+    ("btn-speed-colors", "trailColorMode")])
+def test_display_menu_switches_show_their_state(tmp_path, button, setting):
+    got = play(f"""var b = page.$('{button}'), was = page.js('{setting}'); b.fire('click');
+        page.result = [was, page.js('{setting}'), String(b.getAttribute('aria-pressed'))]""", tmp_path)["result"]
+    assert got[1] is (not got[0]) and got[2] == str(got[1]).lower()
