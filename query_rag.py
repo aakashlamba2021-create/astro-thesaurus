@@ -50,6 +50,12 @@ _KEYWORD_RE = re.compile(
     + r")(?:s|es|'s)?(?![a-z])", re.I)
 
 
+# Moons described in the note of their planet
+MOONS = {"phobos": "mars", "deimos": "mars", "io": "jupiter", "europa": "jupiter", "ganymede": "jupiter",
+         "callisto": "jupiter", "mimas": "saturn"}
+_MOON_RE = re.compile(rf"\b({'|'.join(MOONS)})\b", re.I)
+
+
 class RagUnavailable(RuntimeError):
     """The knowledge database cannot be used; the message says how to fix it."""
 
@@ -132,7 +138,7 @@ def status():
 
 def is_orbital_query(text):
     """True if the question is about orbits or astronomy."""
-    return bool(_KEYWORD_RE.search(text)) or bool(catalog.find_exoplanet_host(text))
+    return bool(_KEYWORD_RE.search(text) or _MOON_RE.search(text)) or bool(catalog.find_exoplanet_host(text))
 
 
 def _search(question, n_results, doc_type=None):
@@ -169,7 +175,8 @@ def retrieve(question, limit=6):
     """
     q = question.lower()
     docs = [{**d, "title": title(d["text"])} for d in catalog.lookup(question)]
-    docs += [_curated(BY_ID[f"concept_{p}"]) for p in PLANETS if re.search(rf"\b{p}\b", q)]
+    hosts = {MOONS[m] for m in _MOON_RE.findall(q)}
+    docs += [_curated(BY_ID[f"concept_{p}"]) for p in PLANETS if p in hosts or re.search(rf"\b{p}\b", q)]
     exact_types = {d["type"] for d in docs}
     database, message = True, None
 

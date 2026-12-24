@@ -101,6 +101,48 @@ def test_curated_facts():
     assert "L2" in next(line for line in lagrange.splitlines() if "Webb" in line)
 
 
+@pytest.mark.parametrize("note, facts", [
+    ("concept_mars", ["Inclination: 1.85 degrees", "Phobos (orbits in 7.65 hours)", "Deimos (orbits in 30.3 hours)"]),
+    ("concept_earth", ["Perihelion: 0.983 AU", "Aphelion: 1.017 AU", "27.32 days"]),
+    ("concept_jupiter", ["Inclination: 1.304 degrees", "115 officially recognized as of 2026", "Callisto", "1 million"]),
+    ("concept_saturn", ["Speed: 9.67 km/s", "Inclination: 2.486 degrees", "293 confirmed", "282000 km"]),
+    ("concept_escape", ["Sun: 617.6 km/s"]),
+    ("concept_resonance", ["near 5:2"]), ("concept_threebody", ["Chenciner and Montgomery 2000"]),
+    ("concept_tidal", ["dissipate"]), ("concept_perturbation", ["regression of the nodes"]),
+    ("concept_gravity_assist", ["New Horizons"]),
+])
+def test_facts_of_the_original_notes_are_still_there(note, facts):
+    text = knowledge_base.BY_ID[note]["text"]
+    assert [f for f in facts if f not in text] == []
+
+
+def test_questions_about_a_moon_find_its_planet(model, no_database):
+    for question, note, fact in (("What is the period of Phobos?", "concept_mars", "7.65 hours"),
+                                 ("How long does Deimos take?", "concept_mars", "30.3 hours"),
+                                 ("Tell me about Callisto", "concept_jupiter", "Galilean")):
+        assert query_rag.retrieve(question)["documents"][0]["id"] == note
+        assert fact in chat_service.answer(question)["text"]
+
+
+def test_planet_notes_are_consistent_with_kepler():
+    # a, e, perihelion, aphelion, period and mean speed must describe the same orbit
+    import math
+    import re
+
+    def value(text, name):
+        m = re.search(rf"^{name}: ([\d.]+)", text, re.M)
+        return float(m[1]) if m else None
+    for planet in knowledge_base.PLANETS:
+        text = knowledge_base.BY_ID[f"concept_{planet}"]["text"]
+        a, e, days = (value(text, n) for n in ("Semi-major axis", "Eccentricity", "Orbital period"))
+        assert days == pytest.approx(365.25 * a ** 1.5, rel=2e-3)
+        path = 2 * math.pi * a * 149597870.7 * (1 - e**2 / 4 - 3 * e**4 / 64)       # length of the ellipse
+        for name, expected in (("Perihelion", a * (1 - e)), ("Aphelion", a * (1 + e)),
+                               ("Orbital period in years", days / 365.25),
+                               ("Speed", path / (days * 86400))):
+            assert value(text, name) in (None, pytest.approx(expected, rel=6e-3)), (planet, name)
+
+
 # ── INTENT ────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("text, expected", [

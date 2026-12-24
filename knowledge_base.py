@@ -9,6 +9,10 @@ import re
 
 CURATED_SOURCE = "Astro Thesaurus curated notes"
 
+# Checked on 2026-12-24 against:
+#   NASA NSSDC planetary fact sheets (nssdc.gsfc.nasa.gov/planetary/factsheet): perihelia, aphelia,
+#     inclinations, Saturn's speed, periods of the Moon, Phobos and Deimos, escape velocity of the Sun
+#   science.nasa.gov: numbers of moons (they grow, hence the dates) and the extent of Saturn's rings
 # (id, text, type)
 CONCEPTS = [
     ("concept_mars", (
@@ -16,10 +20,13 @@ CONCEPTS = [
         'Semi-major axis: 1.524 AU\n'
         'Eccentricity: 0.0934\n'
         'Orbital period: 686.97 days\n'
+        'Orbital period in years: 1.881\n'
+        'Inclination: 1.85 degrees\n'
         'Perihelion: 1.381 AU\n'
         'Aphelion: 1.666 AU\n'
         'Speed: 24.07 km/s\n'
         'Hohmann transfer from Earth: 259 days\n'
+        'Moons: Phobos (orbits in 7.65 hours), Deimos (orbits in 30.3 hours)\n'
         'DOMAIN: orbital_dynamics'
     ), "planet"),
     ("concept_earth", (
@@ -29,6 +36,10 @@ CONCEPTS = [
         'Orbital period: 365.25 days\n'
         'Speed: 29.78 km/s\n'
         'Moon distance: 384400 km\n'
+        'Moon orbital period: 27.32 days\n'
+        'Perihelion: 0.983 AU in early January\n'
+        'Aphelion: 1.017 AU in early July\n'
+        'Inclination: 0 degrees, because the ecliptic is the plane of its orbit\n'
         'DOMAIN: orbital_dynamics'
     ), "planet"),
     ("concept_venus", (
@@ -53,8 +64,12 @@ CONCEPTS = [
         'Semi-major axis: 5.203 AU\n'
         'Eccentricity: 0.0489\n'
         'Orbital period: 4332.59 days\n'
+        'Orbital period in years: 11.86\n'
+        'Inclination: 1.304 degrees\n'
         'Speed: 13.07 km/s\n'
         'Trojan asteroids at L4 L5\n'
+        'Estimated Trojans larger than 1 km: about 1 million\n'
+        'Moons: 115 officially recognized as of 2026, the largest are Io Europa Ganymede Callisto (Galilean moons)\n'
         'Io Europa Ganymede in 4:2:1 resonance\n'
         'DOMAIN: orbital_dynamics'
     ), "planet"),
@@ -63,7 +78,12 @@ CONCEPTS = [
         'Semi-major axis: 9.537 AU\n'
         'Eccentricity: 0.0565\n'
         'Orbital period: 10759 days\n'
+        'Orbital period in years: 29.46\n'
+        'Speed: 9.67 km/s\n'
+        'Inclination: 2.486 degrees\n'
+        'Moons: 293 confirmed as of August 2026\n'
         'Rings within Roche limit\n'
+        'Ring system extends up to 282000 km from the planet\n'
         'Cassini Division from 2:1 resonance with Mimas\n'
         'DOMAIN: orbital_dynamics'
     ), "planet"),
@@ -146,7 +166,7 @@ CONCEPTS = [
     ("concept_resonance", (
         'CONCEPT: Orbital Resonance Mean Motion\n'
         'Two bodies exert regular gravitational influence when periods are integer ratios\n'
-        'EXAMPLES: Pluto Neptune 3:2, Io Europa Ganymede 4:2:1, TRAPPIST-1 chain\n'
+        'EXAMPLES: Pluto Neptune 3:2, Io Europa Ganymede 4:2:1, TRAPPIST-1 chain. Jupiter and Saturn are only near 5:2\n'
         'Can stabilize or destabilize orbits\n'
         'Kirkwood gaps in asteroid belt from Jupiter resonances\n'
         'DOMAIN: orbital_dynamics'
@@ -154,7 +174,7 @@ CONCEPTS = [
     ("concept_threebody", (
         'CONCEPT: Three Body Problem N-body\n'
         'No general closed-form solution for three mutually gravitating bodies\n'
-        'Special solutions: Lagrange points figure-8 choreography\n'
+        'Special solutions: Lagrange points figure-8 choreography (Chenciner and Montgomery 2000)\n'
         'Chaotic sensitive to initial conditions\n'
         'Restricted three body: spacecraft in Earth-Moon system\n'
         'DOMAIN: orbital_dynamics'
@@ -170,7 +190,7 @@ CONCEPTS = [
         'CONCEPT: Escape Velocity\n'
         "Minimum speed to leave a body's gravity without further thrust\n"
         'FORMULA: v=sqrt(2GM/r)\n'
-        'Earth: 11.2 km/s Moon: 2.38 km/s Mars: 5.03 km/s Jupiter: 59.5 km/s\n'
+        'Earth: 11.2 km/s Moon: 2.38 km/s Mars: 5.03 km/s Jupiter: 59.5 km/s Sun: 617.6 km/s\n'
         'DOMAIN: orbital_dynamics'
     ), "concept"),
     ("concept_gravity_assist", (
@@ -179,11 +199,13 @@ CONCEPTS = [
         'FORMULA: delta_v = 2*v_infinity*sin(turning_angle/2), where v_infinity is the speed relative to the planet\n'
         'Voyager used Jupiter Saturn assist\n'
         'Cassini used Venus Venus Earth Jupiter before Saturn\n'
+        'New Horizons used Jupiter to reach Pluto sooner\n'
         'DOMAIN: orbital_dynamics'
     ), "concept"),
     ("concept_tidal", (
         'CONCEPT: Tidal Locking Synchronous Rotation\n'
         'Rotation period equals orbital period same face always toward primary\n'
+        'Cause: tides dissipate rotational energy until the rotation is synchronous\n'
         'Moon tidally locked to Earth\n'
         'Mercury in 3:2 spin-orbit resonance\n'
         'Most large moons tidally locked\n'
@@ -193,6 +215,7 @@ CONCEPTS = [
         'CONCEPT: Orbital Perturbation\n'
         'Deviation from Keplerian orbit due to additional gravity\n'
         'Sources: other planets non-spherical bodies atmospheric drag radiation\n'
+        'Effects: precession of the perihelion, regression of the nodes, orbital decay\n'
         'Mercury perihelion precession 43 arcsec/century from General Relativity\n'
         'DOMAIN: orbital_dynamics'
     ), "concept"),
