@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en" data-view="explore">
+<head>
+<meta charset="utf-8">
+<title>Astro Thesaurus preview</title>
+<meta name="claude:search" content="A moving, clickable design preview of an astronomy simulation app. Planets orbit in a space view that fills the whole window; a person picks a planet, drags a timeline through ten years, compares orbit charts, reads an answered question and edits a small star system. Dark, cinematic look with large planet portraits. Similar to a planetarium or solar system explorer.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@300;400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#f6f4ef;--soft:#b9bcc4;--accent:#f0b27a;--glass:rgba(22,24,30,.66);--line:rgba(255,255,255,.14);--rail:84px;--ease:cubic-bezier(.2,.7,.2,1)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:#04060a;color:var(--ink);font:400 15px/1.5 Geologica,"Segoe UI",system-ui,sans-serif;overflow:hidden;position:relative}
+canvas{display:block}
+#sky,#stage{position:absolute;inset:0;width:100%;height:100%}
+#sky{transition:opacity .6s}html:not([data-view=explore]) #sky{opacity:.45}
+#stage{touch-action:none;cursor:grab}#stage:active{cursor:grabbing}
+h1,h2,h3,p,ul,dl,dd,figure{margin:0;padding:0}ul{list-style:none}
+h1,h2{font-weight:300;letter-spacing:-.02em;line-height:1.08;text-wrap:balance}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer;padding:0}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:10px}
+.soft{color:var(--soft)}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.pill{min-height:44px;padding:0 18px;border-radius:22px;background:var(--glass);backdrop-filter:blur(18px);display:inline-flex;align-items:center;gap:10px;white-space:nowrap}
+.pill:hover{background:rgba(60,64,74,.7)}
+.go{background:var(--ink);color:#0b0d12;font-weight:500}.go:hover{background:#fff}
+.seg{display:inline-flex;padding:4px;border-radius:24px;background:var(--glass);backdrop-filter:blur(18px)}
+.seg button{flex:none;min-height:40px;padding:0 16px;border-radius:20px;color:var(--soft);white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--ink);color:#0b0d12;font-weight:500}
+
+/* Rail */
+nav{position:absolute;z-index:6;left:0;top:0;bottom:0;width:var(--rail);display:flex;flex-direction:column;align-items:center;padding:20px 0;gap:6px}
+nav .mark{width:44px;height:44px;margin-bottom:24px}
+nav button{width:68px;height:62px;border-radius:18px;display:grid;place-items:center;align-content:center;gap:4px;font-size:13px;color:var(--soft)}
+nav button:hover{color:var(--ink)}
+nav button[aria-current]{color:#0b0d12;background:var(--ink)}
+nav .gap{flex:1}
+
+/* Top */
+header{position:absolute;z-index:4;left:calc(var(--rail) + 20px);top:24px;right:32px;display:flex;align-items:flex-start;gap:32px;pointer-events:none}
+header>*{pointer-events:auto}
+header h1{font-size:34px}
+header p{margin-top:6px;font-size:14px;color:var(--soft);white-space:pre;line-height:1.45}
+#ask-bar{width:min(500px,40vw);height:56px;display:flex;align-items:center;gap:12px;padding:0 6px 0 20px;border-radius:28px;background:var(--glass);backdrop-filter:blur(18px);border:1px solid var(--line);position:absolute;left:50%;transform:translateX(calc(-50% - 60px))}
+#ask-bar input{flex:1;height:100%;background:none;border:0;outline:0;font-size:16px}
+#ask-bar:focus-within{border-color:var(--ink)}
+#ask-bar input::placeholder{color:var(--soft)}
+
+/* Focus on one body */
+#portrait{position:absolute;pointer-events:none;z-index:1}
+#focus{position:absolute;z-index:3;right:40px;bottom:176px;width:352px}
+#focus:before{content:"";position:absolute;z-index:-1;inset:-30px -60px -20px -90px;background:radial-gradient(closest-side,rgba(4,6,10,.82),rgba(4,6,10,.55) 55%,transparent)}
+body:after{content:"";position:absolute;z-index:2;left:0;right:0;bottom:0;height:300px;pointer-events:none;background:linear-gradient(transparent,rgba(4,6,10,.8) 60%)}
+#focus h2{font-size:72px;font-weight:400;margin-left:-4px}
+#focus>p{margin:6px 0 18px;font-size:16px;color:var(--ink)}
+#facts{display:grid;grid-template-columns:1fr 1fr;gap:14px 24px}
+#facts dt{font-size:13px;color:var(--soft)}
+#facts dd{font-size:19px;line-height:1.3;white-space:nowrap}
+#focus .row{display:flex;gap:10px;margin-top:20px}
+
+/* Lower deck */
+#tools{position:absolute;z-index:4;left:calc(var(--rail) + 20px);bottom:184px;display:flex;gap:10px}
+#strip{position:absolute;z-index:3;left:calc(var(--rail) + 20px);right:32px;bottom:96px;display:flex;justify-content:space-between}
+#strip button{display:flex;align-items:center;gap:9px;height:56px;text-align:left;font-size:14px;line-height:1.25;opacity:.8;position:relative}
+#strip button:hover,#strip button[aria-pressed=true]{opacity:1}
+#strip small{display:block;font-size:13px;color:var(--soft)}
+#strip button[aria-pressed=true] b{color:var(--accent)}#strip b{font-weight:500}
+#deck{position:absolute;z-index:4;left:calc(var(--rail) + 20px);right:32px;bottom:20px;height:64px;display:flex;align-items:center;gap:20px}
+#play{width:56px;height:56px;border-radius:50%;background:var(--ink);color:#0b0d12;display:grid;place-items:center;flex:none}
+#date{font-size:26px;font-weight:300;width:186px;line-height:1.15;text-align:left;white-space:nowrap}
+#date small{display:block;font-size:13px;font-weight:400;color:var(--soft)}
+#track{flex:1;height:60px;position:relative;cursor:ew-resize;touch-action:none}
+#track:before{content:"";position:absolute;left:0;right:0;top:24px;height:2px;background:rgba(255,255,255,.22);border-radius:2px}
+#done{position:absolute;left:0;top:23px;height:4px;border-radius:2px;background:var(--accent)}
+#knob{position:absolute;top:13px;width:24px;height:24px;margin-left:-12px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 6px rgba(255,255,255,.14)}
+#track span{position:absolute;top:38px;transform:translateX(-50%);font-size:13px;color:var(--soft)}
+#track span:before{content:"";position:absolute;left:50%;top:-14px;height:6px;width:1px;background:rgba(255,255,255,.4)}
+
+/* Pop-ups */
+.pop{position:absolute;z-index:8;background:rgba(20,22,28,.94);backdrop-filter:blur(24px);border:1px solid var(--line);border-radius:24px;padding:20px;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+.pop[hidden]{display:none}
+.pop label{display:flex;justify-content:space-between;align-items:center;min-height:44px;gap:32px;cursor:pointer}
+.pop input[type=checkbox]{appearance:none;width:44px;height:26px;border-radius:13px;background:rgba(255,255,255,.2);position:relative;transition:background .2s;margin:0;cursor:pointer}
+.pop input[type=checkbox]:after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .2s}
+.pop input:checked{background:var(--accent)}.pop input:checked:after{transform:translateX(18px)}
+#view-pop{left:calc(var(--rail) + 200px);bottom:240px;width:290px}
+#date-pop{left:calc(var(--rail) + 92px);bottom:96px;width:340px}
+#cal{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;margin-top:8px}
+#cal span{font-size:13px;color:var(--soft);line-height:32px}#cal button{height:40px;border-radius:50%}#cal button:hover{background:rgba(255,255,255,.12)}#cal .on{background:var(--ink);color:#0b0d12;font-weight:500}
+.calhead{display:flex;align-items:center;justify-content:space-between;font-size:18px}.calhead button{width:44px;height:44px;display:grid;place-items:center}
+#about{inset:0;margin:auto;width:min(860px,calc(100% - 32px));height:max-content;max-height:calc(100% - 48px);overflow:auto;padding:32px}
+#about h2{font-size:32px;margin-bottom:10px}#about ul{columns:2;column-gap:40px;margin:20px 0 24px}#about li{break-inside:avoid;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}#about li b{font-weight:500;display:block}#about li span{color:var(--soft)}
+
+/* Workspaces */
+section{position:absolute;z-index:3;left:calc(var(--rail) + 20px);top:0;bottom:104px;display:none}
+[data-view=analyse] #analyse,[data-view=ask] #ask,[data-view=build] #build{display:flex}
+html:not([data-view=explore]) :is(#portrait,#focus,#strip,#tools),html:not([data-view=explore]) header h1,html:not([data-view=explore]) header p{display:none}
+[data-view=ask] :is(#deck,#ask-bar),[data-view=build] :is(#deck,#ask-bar),[data-view=analyse] #ask-bar{display:none}
+
+#analyse{right:32px;gap:44px}
+#analyse .main{flex:1;display:flex;flex-direction:column;padding-top:28px}
+#analyse .side{width:330px;padding-top:290px;display:flex;flex-direction:column;gap:16px}
+#analyse h2{font-size:40px}
+#analyse .main>p{margin:8px 0 16px;font-size:16px;color:var(--soft)}
+.bar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#chart{flex:1;width:100%;min-height:200px;margin-top:10px}
+#multi{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin-top:6px}
+#multi button{text-align:left;padding:10px;border-radius:16px;font-size:14px;line-height:1.3}
+#multi button:hover{background:rgba(255,255,255,.07)}#multi button[aria-pressed=true]{background:rgba(255,255,255,.13)}
+#multi b{font-weight:500;display:flex;align-items:center;gap:7px;margin-bottom:4px}#multi small{font-size:13px;color:var(--soft);white-space:nowrap}
+#multi svg{width:100%;height:34px;display:block;margin-top:4px}
+.trust{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.trust b{font-weight:400;font-size:24px;line-height:1.2;text-align:right;white-space:nowrap}.trust span{font-size:15px;align-self:end}.trust p{grid-column:1/-1;font-size:13px;color:var(--soft);line-height:1.4}
+#analyse h3,#build h3{font-weight:500;font-size:18px}
+svg text{font:400 13px Geologica,"Segoe UI",sans-serif;fill:var(--soft)}
+table{width:100%;border-collapse:collapse;font-size:15px}th{font-weight:400;color:var(--soft);font-size:13px;text-align:right;padding:6px 8px}td{text-align:right;padding:8px;border-top:1px solid var(--line);white-space:nowrap}td:first-child,th:first-child{text-align:left}
+
+#ask{width:min(600px,46vw);bottom:20px;flex-direction:column;padding-top:28px}
+#talk{flex:1;overflow:auto;display:flex;flex-direction:column;scrollbar-width:thin}
+#talk h2{font-size:36px;margin:0 0 20px}
+.big{font-size:112px;line-height:.95;font-weight:300;letter-spacing:-.045em;color:var(--ink)}.big small{font-size:32px;letter-spacing:-.01em;margin-left:12px}
+.lead{font-size:18px;line-height:1.55;margin:16px 0 22px;max-width:52ch}
+.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-bottom:22px}.nums b{display:block;font-weight:400;font-size:28px;line-height:1.2;white-space:nowrap}.nums span{font-size:14px;color:var(--soft)}
+.src{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.src li{background:var(--glass);border-radius:16px;padding:12px 14px;font-size:14px;line-height:1.35}.src b{display:block;font-weight:500}.src span{color:var(--soft);font-size:13px}
+.past{margin-top:30px}.past h3{font-weight:500;font-size:15px;color:var(--soft);margin-bottom:4px}.past button{display:block;width:100%;text-align:left;padding:11px 0;border-bottom:1px solid var(--line);font-size:16px}.past button:hover{color:#fff}
+.next{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 14px}
+#ask form,#ask .form{display:flex;gap:10px;align-items:center;height:60px;border-radius:30px;background:rgba(40,43,52,.8);border:1px solid var(--line);padding:0 8px 0 22px}
+#ask input{flex:1;background:none;border:0;outline:0;font-size:16px;height:100%}
+
+#build{width:min(430px,46vw);bottom:20px;flex-direction:column;padding-top:28px;gap:14px}
+#sysname{font-size:36px;font-weight:300;letter-spacing:-.02em;background:none;border:0;border-bottom:1px solid transparent;padding:0;width:100%;height:46px}#sysname:hover,#sysname:focus{border-color:var(--line);outline:0}
+#blist{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}#sliders .two label{grid-template-columns:1fr;gap:4px;color:var(--soft)}#build select{height:44px;border-radius:14px;border:1px solid var(--line);background:rgba(22,24,30,.8);padding:0 12px;color:var(--ink);font-size:16px}
+#blist button{border-radius:20px;background:var(--glass);height:112px;display:grid;place-items:center;align-content:center;gap:8px;font-size:14px;line-height:1.2;border:1px solid transparent}#blist button[aria-pressed=true]{border-color:var(--ink);background:rgba(50,54,64,.75)}
+#blist canvas,#blist svg{height:42px;width:auto}
+#sliders{flex:1;overflow:auto;scrollbar-width:thin;padding-right:8px}
+#sliders label{display:grid;grid-template-columns:1fr auto;font-size:15px;padding:3px 0;align-items:end}#sliders output{font-size:18px}
+input[type=range]{grid-column:1/-1;appearance:none;width:100%;height:28px;background:none;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--accent) var(--p,50%),rgba(255,255,255,.2) var(--p,50%))}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:22px;height:22px;border-radius:50%;background:var(--ink);margin-top:-9px}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:rgba(255,255,255,.2)}input[type=range]::-moz-range-progress{height:4px;background:var(--accent)}input[type=range]::-moz-range-thumb{width:22px;height:22px;border:0;border-radius:50%;background:var(--ink)}
+#build .foot{display:flex;gap:10px}#build .go{flex:1;justify-content:center;height:56px;border-radius:28px;font-size:17px}#build .foot .pill:last-child{height:56px;border-radius:28px}
+
+@media(max-width:1180px){#facts dd{font-size:17px}#strip{right:32px}#strip small{display:none}#focus{bottom:176px;width:300px}#focus h2{font-size:56px}#multi{grid-template-columns:repeat(4,1fr)}#analyse .side{display:none}#ask-bar{left:auto;right:0;transform:none}}
+@media(max-width:760px){
+ :root{--rail:0px}
+ nav{top:auto;right:0;width:auto;height:66px;padding:4px 8px;flex-direction:row;justify-content:space-around;background:#0a0c11;gap:0}nav .mark,nav .gap,nav .extra{display:none}nav button{height:56px;width:76px}
+ header{left:16px;right:16px;top:14px;flex-direction:column;gap:12px}header h1{font-size:26px}header p{font-size:13px;margin-top:2px}
+ #ask-bar{position:static;transform:none;width:100%;height:50px}
+ #tools{left:16px;bottom:auto;top:138px}#tools .seg button{padding:0 12px}#tools .cap{display:none}
+ #strip{left:0;right:0;bottom:138px;overflow-x:auto;justify-content:flex-start;gap:20px;padding:0 16px;scrollbar-width:none}#strip button{flex:none}
+ #focus{left:16px;right:16px;width:auto;bottom:206px}#focus h2{font-size:52px}#focus>p{margin:2px 0 12px;font-size:14px}#facts{gap:8px 16px;grid-template-columns:repeat(2,auto);justify-content:start}#facts dd{font-size:16px}#focus .row{display:none}
+ #deck{left:16px;right:16px;bottom:74px;gap:12px}#play{width:48px;height:48px}#date{width:112px;font-size:18px}#date small{font-size:13px}#speed{display:none}#track span:not(:nth-of-type(3n+2)){display:none}
+ section{left:16px!important;right:16px!important;width:auto!important;bottom:146px;padding-top:0}
+ #analyse{overflow:auto;top:0}#analyse .main{padding-top:20px;flex:1 0 100%}#analyse h2{font-size:28px}#analyse .bar{gap:8px}#analyse .seg{overflow-x:auto;max-width:100%}#analyse .seg button{padding:0 12px}#chart{flex:none;height:220px}#multi{grid-template-columns:repeat(2,1fr)}
+ #ask{bottom:78px;padding-top:0;top:250px}#talk h2{font-size:24px;margin-bottom:12px}.big{font-size:72px}.big small{font-size:22px}.lead{font-size:16px;margin:10px 0 14px}.nums b{font-size:20px}.nums{gap:12px}.src{grid-template-columns:1fr}
+ #build{bottom:78px;top:300px;padding-top:0;gap:10px}#sysname{font-size:26px;height:36px}#blist button{height:84px}
+ .pop{left:16px!important;right:16px;width:auto!important;bottom:150px}#about{bottom:0}#about ul{columns:1}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<canvas id="stage" aria-label="Space view of the simulated system. Drag to turn, scroll to zoom, click a body to select it."></canvas>
+<canvas id="portrait" aria-hidden="true"></canvas>
+
+<nav aria-label="Workspaces">
+  <svg class="mark" viewBox="0 0 44 44" fill="none" stroke="#f6f4ef" stroke-width="2" aria-label="Astro Thesaurus"><ellipse cx="22" cy="22" rx="19" ry="8" transform="rotate(-32 22 22)"/><circle cx="22" cy="22" r="6.5" fill="#f6f4ef" stroke="none"/><circle cx="36.5" cy="10.5" r="3" fill="#f6f4ef" stroke="none"/></svg>
+  <button data-go="explore"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><ellipse cx="12" cy="12" rx="10" ry="4.4" transform="rotate(-28 12 12)"/></svg>Explore</button>
+  <button data-go="analyse"><svg class="i" viewBox="0 0 24 24"><path d="M3 17c4 0 4-10 8-10s4 7 10 4M3 21h18"/></svg>Analyse</button>
+  <button data-go="build"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="12" r="6"/><path d="M19 9v8M15 13h8"/></svg>Build</button>
+  <button data-go="ask"><svg class="i" viewBox="0 0 24 24"><path d="M4 5h16v11H11l-5 4v-4H4z"/></svg>Ask</button>
+  <span class="gap"></span>
+  <button class="extra" id="about-open"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.1"/></svg>Preview</button>
+</nav>
+
+<header>
+  <div><h1>Solar System</h1><p id="status"></p></div>
+  <form id="ask-bar"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="command" placeholder="Simulate a system or ask a question" aria-label="Simulate a system or ask a question" autocomplete="off"><button class="pill go">Go</button></form>
+</header>
+
+<div id="focus" aria-live="polite"><h2 id="f-name"></h2><p id="f-what"></p><dl id="facts"></dl><div class="row"><button class="pill" data-go="analyse">Orbit charts</button><button class="pill" data-go="ask">Ask about it</button></div></div>
+
+<div id="tools">
+  <div class="seg" id="cam"><button data-cam="tilt" aria-pressed="true">In space</button><button data-cam="top" aria-pressed="false">From above</button></div>
+  <button class="pill" id="view-open"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>View</button>
+  <button class="pill cap"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M8 7l2-3h4l2 3"/><circle cx="12" cy="13.5" r="3.5"/></svg>Capture</button>
+</div>
+<div id="strip" role="group" aria-label="Bodies by distance from the Sun"></div>
+
+<div id="deck">
+  <button id="play" aria-label="Pause"></button>
+  <button id="date" aria-label="Choose a date"></button>
+  <div id="track" role="slider" tabindex="0" aria-label="Date" aria-valuemin="0" aria-valuemax="100"><div id="done"></div><div id="knob"></div></div>
+  <div class="seg" id="speed"><button data-s=".1" aria-pressed="false">1×</button><button data-s=".4" aria-pressed="true">4×</button><button data-s="2" aria-pressed="false">20×</button></div>
+</div>
+
+<div class="pop" id="view-pop" hidden></div>
+<div class="pop" id="date-pop" hidden></div>
+<div class="pop" id="about" hidden></div>
+
+<section id="analyse">
+  <div class="main">
+    <h2 id="a-title"></h2><p id="a-find"></p>
+    <div class="bar"><div class="seg" id="qty"></div><div class="seg" id="mode"><button data-m="one" aria-pressed="true">One body</button><button data-m="all" aria-pressed="false">Compare all</button><button data-m="table" aria-pressed="false">Table</button></div></div>
+    <div id="chart"></div>
+    <div id="multi"></div>
+  </div>
+  <div class="side">
+    <h3>How far you can trust it</h3>
+    <div class="trust"><span>Energy error</span><b id="t-e"></b><p>Relative error of the calculation itself, highest in this run.</p></div>
+    <div class="trust"><span>Momentum error</span><b id="t-m"></b><p>A second, independent check of the calculation.</p></div>
+    <div class="trust"><span>Largest difference</span><b>9.1%</b><p>From the J2000 mean orbits: Neptune's eccentricity. Momentary orbits always wobble around the mean.</p></div>
+    <div class="bar" style="justify-content:flex-start"><button class="pill">Save CSV</button><button class="pill">Save JSON</button><button class="pill">Orbit plot</button></div>
+  </div>
+</section>
+
+<section id="ask">
+  <div id="talk">
+    <h2>How long is a Hohmann transfer from Earth to Mars?</h2>
+    <div class="big">259<small>days</small></div>
+    <p class="lead">Leave Earth when Mars is 44° ahead. The craft coasts along half an ellipse and meets Mars on the far side of the Sun. This counts the flight around the Sun only, with circular orbits in one plane.</p>
+    <div class="nums"><div><b>2.95 km/s</b><span>to leave Earth's orbit</span></div><div><b>2.65 km/s</b><span>to match Mars</span></div><div><b>5.60 km/s</b><span>in total</span></div></div>
+    <ul class="src"><li><b>Calculated</b><span>By the app's own orbit formulas</span></li><li><b>Earth</b><span>Local library: 1.000 AU, 365.25 days</span></li><li><b>Mars</b><span>Local library: 1.524 AU, 686.97 days</span></li></ul>
+    <div class="past"><h3>Earlier</h3><button>What is a 2:1 orbital resonance?</button><button>Where are Jupiter's Trojan asteroids?</button></div>
+  </div>
+  <div class="next"><button class="pill">Simulate this flight</button><button class="pill">What about Venus?</button><button class="pill">Lagrange points</button></div>
+  <div class="form"><input id="question" placeholder="Ask about orbits, planets, exoplanets" aria-label="Your question"><button class="pill go">Ask</button></div>
+</section>
+
+<section id="build">
+  <input id="sysname" value="Three-planet system" aria-label="Name of the system">
+  <div id="blist"></div>
+  <h3 id="b-title"></h3>
+  <div id="sliders"></div>
+  <div class="foot"><button class="pill go" id="start">Start simulation</button><button class="pill" id="remove">Remove</button></div>
+</section>
+<script src="sky.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,250 @@
+<body data-view="sim" class="is-empty no-date">
+
+  <!-- ══════════════ SPACE: fills the window behind every screen ══════════════ -->
+  <div id="canvas-wrap">
+    <canvas id="sim-canvas" role="img" aria-label="Space view of the simulated system. Drag to turn it, scroll to zoom, click a body to select it"></canvas>
+    <div id="sim-canvas-3d" style="display:none"></div>
+    <div id="collision-flash"></div>
+  </div>
+  <div id="rec-badge">Recording</div>
+  <div id="body-tooltip"></div>
+
+  <!-- ══════════════ RAIL ══════════════ -->
+  <nav id="rail" aria-label="Screens">
+    <h1 class="sr-only">Astro Thesaurus</h1>
+    <svg class="mark" viewBox="0 0 44 44" fill="none" stroke="#f6f4ef" stroke-width="2" aria-hidden="true"><ellipse cx="22" cy="22" rx="19" ry="8" transform="rotate(-32 22 22)"/><circle cx="22" cy="22" r="6.5" fill="#f6f4ef" stroke="none"/><circle cx="36.5" cy="10.5" r="3" fill="#f6f4ef" stroke="none"/></svg>
+    <button class="rail-btn icon" id="nav-sim" aria-current="true">Explore</button>
+    <button class="rail-btn icon" id="nav-charts" aria-current="false">Analyse</button>
+    <button class="rail-btn icon" id="btn-editor" aria-current="false" title="Build your own system">Build</button>
+    <button class="rail-btn icon" id="nav-chat" aria-current="false">Ask</button>
+  </nav>
+
+  <!-- ══════════════ EXPLORE ══════════════ -->
+  <header id="topbar">
+    <div class="view-title">
+      <h2 id="hud-sc"></h2>
+      <p id="hud-desc"></p>
+      <p><span id="hs-bd">0</span> bodies, <span id="energy-badge"
+          title="Relative energy error of the integration. It measures numerical quality, not agreement with the real system."></span></p>
+    </div>
+    <div class="sim-bar">
+      <input id="sim-input" type="text" placeholder="Simulate a system or ask a question" autocomplete="off"
+        maxlength="2000" list="sim-suggestions" aria-label="Simulate a system or ask a question">
+      <button class="btn go" id="sim-go" title="Start simulation" aria-label="Start simulation">▶</button>
+    </div>
+  </header>
+
+  <div id="status-bar" role="status" aria-live="polite">
+    <div id="status-dot" class="idle"></div>
+    <span id="status-txt">Ready</span>
+  </div>
+
+  <div id="empty-state">
+    <h2>Set a world in motion</h2>
+    <p>REBOUND computes the gravity between all bodies live. Describe any system above, or start with one of these.</p>
+    <div class="examples"></div>
+    <div class="empty-more">
+      <button class="btn" id="empty-date">Planets on a date</button>
+      <button class="btn" id="empty-editor">Build your own system</button>
+    </div>
+  </div>
+
+  <div id="body-detail" hidden>
+    <h2 id="detail-name"></h2>
+    <p id="detail-kind"></p>
+    <dl class="facts" id="detail-facts"></dl>
+    <div class="detail-actions">
+      <button class="btn" id="detail-charts">Orbit charts</button>
+      <button class="btn" id="detail-ask">Ask about it</button>
+    </div>
+  </div>
+
+  <div id="tools">
+    <div class="segmented" role="group" aria-label="Point of view">
+      <button class="btn" id="btn-space" aria-pressed="true" title="Seen at an angle. Drag to turn it, scroll to zoom">In space</button>
+      <button class="btn" id="btn-2d" aria-pressed="false" title="Seen from ecliptic north">From above</button>
+    </div>
+    <button class="btn icon" id="btn-display" aria-expanded="false" aria-controls="display-menu">View</button>
+    <button class="btn icon" id="btn-capture" aria-expanded="false" aria-controls="capture-menu">Capture</button>
+    <div class="popover" id="display-menu" hidden>
+      <button class="btn switch" id="btn-orbits" title="The orbit each body would follow around the main mass alone, updated all the time">Orbits</button>
+      <button class="btn switch" id="btn-trail">Trails</button>
+      <button class="btn switch" id="btn-lbl">Names</button>
+      <button class="btn switch" id="btn-grid" title="Distances from the centre and, for real planets, ecliptic longitude">Distance rings</button>
+      <button class="btn switch" id="btn-glow">Glow</button>
+      <button class="btn switch" id="btn-speed-colors" aria-pressed="false" title="Colour the trails by speed, from blue (slow) to red (fast)">Colour trails by speed</button>
+      <button class="btn switch" id="btn-3d" aria-pressed="false" title="Drawn by the graphics card with Three.js, which is downloaded on first use">WebGL 3D view</button>
+      <label class="slider">Trail length
+        <input type="range" id="trl-sl" aria-label="Trail length" min="1" max="10" value="6">
+        <span class="sl-val" id="trl-v">Medium</span>
+      </label>
+      <button class="btn" id="btn-scale" title="Switch between true distances and a log scale that keeps inner orbits visible">Scale: auto</button>
+      <p class="hint" id="hud-scale"></p>
+      <div class="shortcuts" aria-label="Keyboard shortcuts">
+        <kbd>Space</kbd><span>Pause</span><kbd>R</kbd><span>Reset</span>
+        <kbd>T</kbd><span>Trails</span><kbd>L</kbd><span>Names</span>
+        <kbd>G</kbd><span>Glow</span><kbd>C</kbd><span>Speed colours</span>
+        <kbd>E</kbd><span>Charts</span><kbd>S</kbd><span>Screenshot</span>
+      </div>
+      <p id="engine-line"><span id="hud-engine">REBOUND</span> <span id="hud-int"></span>, <span id="hs-fps">—</span> frames a second</p>
+    </div>
+    <div class="popover" id="capture-menu" hidden>
+      <button class="btn icon" id="btn-screenshot" title="Save the view as PNG">Screenshot</button>
+      <button class="btn icon" id="btn-record" title="Record the simulation as WebM video">Record</button>
+    </div>
+  </div>
+
+  <span id="body-list-unit" class="sr-only"></span>
+  <div id="body-list" role="group" aria-label="Bodies"></div>
+
+  <!-- ══════════════ TIMELINE ══════════════ -->
+  <div id="playback" role="group" aria-label="Playback">
+    <button class="btn go icon icon-only" id="btn-pause">Play</button>
+    <button class="btn icon icon-only" id="btn-reset" title="Back to the start">Reset</button>
+    <button id="btn-date" aria-expanded="false" aria-controls="date-bar" title="Planet positions for any date from 1600 to 2500"><span id="hud-date">Date</span><span class="elapsed"><b id="hs-t">0.000</b> <span id="hs-tl">Time</span></span></button>
+    <div id="track" role="slider" tabindex="0" aria-label="Moment on show" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div id="track-ticks"></div>
+      <div id="track-done"></div>
+      <div id="track-knob"></div>
+      <div id="track-hint" hidden></div>
+    </div>
+    <button class="btn" id="btn-live" title="Return to the running simulation" hidden>Back to live</button>
+    <label class="slider">Speed
+      <input type="range" id="spd-sl" aria-label="Simulation speed" min="1" max="16" value="1">
+      <span class="sl-val" id="spd-v">1×</span>
+    </label>
+  </div>
+
+  <!-- Positions for a date -->
+  <div class="popover" id="date-bar" role="group" aria-label="Positions for a date" style="z-index:21" hidden>
+    <div class="date-row">
+      <button class="btn icon icon-only" id="cal-prev" title="Month before" aria-label="Month before"></button>
+      <select class="field" id="cal-month" aria-label="Month"></select>
+      <input class="field" type="number" id="cal-year" min="1600" max="2500" aria-label="Year">
+      <button class="btn icon icon-only" id="cal-next" title="Month after" aria-label="Month after"></button>
+    </div>
+    <div id="cal-days" role="group" aria-label="Days"></div>
+    <div class="date-row">
+      <input class="field" type="date" id="date-day" min="1600-01-01" max="2500-12-31" aria-label="Date">
+      <input class="field" type="time" id="date-time" aria-label="Time, UTC">
+      <span class="hint">UTC</span>
+    </div>
+    <div class="date-row">
+      <select class="field" id="date-scope" aria-label="Planets to show">
+        <option value="solar system">All planets</option>
+        <option value="inner planets">Inner planets</option>
+      </select>
+      <select class="field" id="date-event" aria-label="Notable dates">
+        <option value="">Notable dates…</option>
+      </select>
+    </div>
+    <label class="check"><input type="checkbox" id="date-paused" checked> Stay on this date</label>
+    <div class="date-row">
+      <button class="btn go" id="date-show">Show positions</button>
+      <button class="btn" id="date-now">Now</button>
+      <button class="btn" id="date-close">Close</button>
+    </div>
+    <div class="date-row">
+      <button class="btn icon icon-only" id="date-prev" title="Go back by one step" aria-label="Go back by one step"></button>
+      <select class="field" id="date-step" aria-label="Step of the arrows">
+        <option value="1 day">Step: 1 day</option>
+        <option value="1 month" selected>Step: 1 month</option>
+        <option value="1 year">Step: 1 year</option>
+        <option value="10 year">Step: 10 years</option>
+      </select>
+      <button class="btn icon icon-only" id="date-next" title="Go forward by one step" aria-label="Go forward by one step"></button>
+      <button class="btn" id="btn-nasa" title="Run the planets from today&#39;s real positions, from NASA JPL Horizons">NASA data</button>
+    </div>
+  </div>
+
+  <!-- ══════════════ ANALYSE ══════════════ -->
+  <section class="space" id="analyse" aria-label="Analyse">
+    <div class="analyse-main">
+      <h2 id="analyse-title">Orbits over time</h2>
+      <p id="chart-element-note"></p>
+      <div class="chart-controls">
+        <div class="chart-options">
+          <div class="segmented" id="chart-quantity" role="group" aria-label="Orbital element to show"></div>
+          <button class="btn" id="btn-compare" aria-pressed="false">Compare all</button>
+          <button class="btn" id="btn-change" aria-pressed="false" title="Show the change since the start in percent">Change in %</button>
+        </div>
+        <div class="segmented" role="group" aria-label="Results">
+          <button class="btn" id="btn-overtime" aria-pressed="true" title="Orbits over time (E)">Charts</button>
+          <button class="btn" id="btn-elems" title="Current orbital elements of every body">Table</button>
+          <button class="btn" id="btn-accuracy" title="Numerical error and comparison with reference data">Accuracy</button>
+          <button class="btn" id="btn-plot" aria-pressed="false" title="The last plot from the assistant">Orbit plot</button>
+        </div>
+      </div>
+      <div id="dock">
+        <div class="dock-body" id="dock-overtime">
+          <p id="charts-empty">Start a simulation to see how its orbits and its numerical error develop.</p>
+          <div id="chart-element-box" hidden>
+            <div class="chart-legend" id="chart-element-legend"></div>
+            <div class="chart-canvas-box"><canvas id="chart-element" role="img" aria-label="Orbital element over time"></canvas></div>
+          </div>
+          <div id="tiles" role="group" aria-label="Every body, each on its own scale"></div>
+        </div>
+        <div class="dock-body" id="dock-accuracy" hidden></div>
+        <div class="dock-body" id="dock-elements" hidden></div>
+      </div>
+      <div id="plot-wrap">
+        <p id="plot-empty">Ask for a plot, for example “plot the orbit of Mars”, and it appears here.</p>
+        <img id="plot-img" alt="Orbital plot">
+      </div>
+    </div>
+    <div class="analyse-side">
+      <h3>How far you can trust it</h3>
+      <div id="chart-error-box" hidden>
+        <div class="chart-legend" id="chart-error-legend"></div>
+        <div class="chart-canvas-box"><canvas id="chart-error" role="img" aria-label="Energy and angular momentum error over time"></canvas></div>
+      </div>
+      <p class="hint">Relative numerical error: how well the calculation conserves energy and angular momentum. It is not a comparison with the real sky; Accuracy makes that comparison.</p>
+      <p class="hint" id="chart-time"></p>
+      <div class="exports">
+        <button class="btn icon" id="btn-export-csv" title="Positions, speeds and orbital elements over time, for a spreadsheet">CSV</button>
+        <button class="btn icon" id="btn-export-json" title="The same data with units, sources and notes, for programs">JSON</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════ BUILD ══════════════ -->
+  <section class="space" id="editor-panel" aria-label="Build a system">
+    <input id="editor-name" type="text" maxlength="80" value="My system" aria-label="Name of the system">
+    <div class="ed-tabs" role="group" aria-label="Bodies of the system">
+      <div id="editor-tabs"></div>
+      <button class="ed-tab icon" id="editor-add">Add</button>
+    </div>
+    <div id="editor-bodies"></div>
+    <div class="ed-foot">
+      <p id="editor-preview-note"></p>
+      <div id="editor-error" role="alert"></div>
+      <div class="row">
+        <button class="btn go" id="editor-start">Start simulation</button>
+        <button class="btn" id="editor-reset">Restore the example</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════ ASK ══════════════ -->
+  <img id="figure-img" alt="Plot for the latest answer. Click to open it in Analyse">
+  <section class="space" id="ask" aria-label="Assistant">
+    <div id="chat-msgs" role="log" aria-label="Conversation">
+      <div class="welcome">
+        <h2>Ask about orbits, planets and gravity</h2>
+        <p>Answers come from calculations, a library on this computer and, when Ollama is running, a local language model.</p>
+        <div class="wc-exs"></div>
+      </div>
+    </div>
+    <div class="chat-form">
+      <textarea id="chat-in" placeholder="Ask about orbits, planets, exoplanets"
+        rows="1" maxlength="2000" aria-label="Question for the assistant"></textarea>
+      <button class="btn go" id="send" title="Send" aria-label="Send question">Ask</button>
+    </div>
+    <div class="api-row">
+      <div class="api-dot wait" id="api-dot"></div>
+      <span id="api-lbl">Checking connection…</span>
+    </div>
+  </section>
+
+  <span id="hs-sc" hidden>—</span>
+  <datalist id="sim-suggestions"></datalist>
