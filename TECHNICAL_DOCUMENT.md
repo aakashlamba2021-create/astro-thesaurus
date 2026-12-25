@@ -482,63 +482,64 @@ Functions that prepare data are separate from those that draw:
 | `recordHistory`, `chartBodies`, `elementSeries`, `errorSeries` | `drawCharts`, `drawChart`, `chartLegend` |
 | `historyToCsv`, `historyToJson` | `exportHistory` |
 | `shiftDate`, `chosenDate` | `showDate`, `initDateBar` |
-| `customBodies`, `previewSystem` | `renderEditor`, `drawPreview`, `startCustom` |
+| `customBodies`, `previewSystem` | `renderEditor`, `drawBuild`, `startCustom` |
 | `monthDays` | `showMonth` |
 | `mainBody`, `bodyFacts` | `updateBodies` |
-| `errorSeries`, `elementSeries` | `drawSmallCharts` |
+| `describeAnalysis`, `elementSeries` | `drawSmallCharts` |
+| `timeTicks`, `nearestSample`, `showMoment` | `showTime`, `initTimeline` |
+| `isQuestion` | `runCommand` |
+| `answerHeadline`, `parseNote`, `figureOf` | `showFigure`, `drawFigure` |
 
 ### Design System
 
-A near-neutral dark interface. Colour is kept for bodies, data and warnings.
+Space fills the window and the controls lie on it. Colour belongs to the bodies, the data and warnings.
 
 | Token | Value | Usage |
 |-------|-------|-------|
-| `--bg` | `#07090d` | Page and simulation background |
-| `--surface` / `--raised` | `#0d1015` / `#1d222b` | Panels / selected and hovered items |
-| `--border` / `--border-strong` | white at 9% / 17% | Dividers / fields and popovers |
-| `--text` / `--text-dim` / `--text-faint` | `#eceef1` / `#aeb5c0` / `#8a92a0` | Text, by importance |
-| `--accent` | `#eceef1` | The main action of a group |
-| `--link` | `#8cc8d8` | Focus and links |
-| `--gold` / `--red` / `--green` | `#e8b45a` / `#f0806f` / `#7fc8a0` | Warning / error / good state |
+| `--bg` | `#04060a` | Page background |
+| `--ink` / `--soft` | `#f6f4ef` / `#b9bcc4` | Text and the main action / secondary text |
+| `--glass` / `--menu` | dark, 72% / 96% opaque | Controls on the view / menus |
+| `--line` | white at 14% | Dividers and outlines |
+| `--accent` | `#f0b27a` | Colour of the selected body, set by the page |
+| `--gold` / `--red` / `--green` | `#f0c070` / `#ff9382` / `#7fc8a0` | Warning / error / good state |
 
-IBM Plex Sans is used throughout, IBM Plex Sans Condensed for numbers in tables and on axes. No text is smaller than
-12 px. Icons are CSS masks (`--i-*`, class `icon`), so the text of a button stays plain text. Transitions take 120 to
-200 ms and are off when the system asks for reduced motion. `visualizer.py` uses the same colours.
+The typeface is Geologica, with Segoe UI or the system font without internet. Icons are CSS masks (`--i-*`, class
+`icon`), so the text of a button stays plain text. Movements are off when the system asks for reduced motion.
 
 `NATURAL_COLORS` and `bodyColor()` choose the colours of the drawing. The colours in scenarios and exports are unchanged.
 
 ### Layout
 
-```
-┌─────────────────────────────────────────────────────────┐
-│ HEADER: views, simulation prompt, status, panel buttons │
-├───────────┬─────────────────────────────┬───────────────┤
-│ Bodies or │ Simulation, plot or charts  │ Assistant     │
-│ editor    ├─────────────────────────────┤               │
-│           │ Playback                    │               │
-│           ├─────────────────────────────┤               │
-│           │ Over time/Accuracy/Elements │               │
-└───────────┴─────────────────────────────┴───────────────┘
-```
+One canvas fills the window. `currentView`, also on `body[data-view]`, says what lies on it:
 
-Up to 1120 px the bodies open over the view. Up to 760 px one section is shown at a time (`setSection`), chosen in a
-bar at the bottom, and controls are at least 44 px high.
+| View | Screen | Content |
+|---|---|---|
+| `sim` | Explore | System, portrait and facts of the selected body, row of bodies, timeline |
+| `charts`, `plot` | Analyse | Charts, table, accuracy report, orbit plot |
+| `build` | Build | Editor of a custom system with its preview |
+| `ask` | Ask | Assistant, with a figure for the answer |
+
+`stagePlace()` gives the place and size of the system for each view, and `moveStage()` moves it there. The navigation is
+a rail on the left, and a bar at the bottom up to 760 px, where controls are at least 44 px high.
 
 ### Canvas Renderer
 
 - HTML5 `<canvas>` with 2D context, redrawn from the latest frame. Nothing in the drawing feeds back into the physics
+- **Camera** (`toPixel`, `look`): turns the simulated x, y, z by yaw and pitch, with slight perspective. *From above* is
+  the exact plan view from ecliptic north, where prograde motion is anticlockwise. The scale fits the largest distance
 - **Orbit lines** (`orbitLines`, `orbitEllipse`): the osculating ellipse from the current state vectors, around the
   common centre of mass of the body and the main mass. Drawn only if the heaviest body has at least 50 times the mass
   of all others together, the eccentricity is at most 0.98, the body is farther than 3 Hill radii from any heavier
   neighbour, and there are at most 24 bodies
 - **Trails** (`drawTrails`): the newest positions (at most 360), fading towards the old end
-- **Camera**: centred on the centre of mass, scaled to the largest distance reached. Prograde motion is
-  anticlockwise (seen from ecliptic north)
 - **Distance scale**: logarithmic in radius when orbit sizes differ by more than 8×, otherwise true; the view
   shows which, a ruler shows distances from the centre, and the Scale button overrides the choice
-- **Labels** (`placeLabels`): each takes the first free place beside its body and keeps it while it stays free
-- **Body sizes** are symbols, not to scale
+- **Body sizes** are symbols, not to scale. Globes (`globes`: `SURFACES`, `texture`, `globe`) are drawn from noise and
+  a few known features; they are illustrations, not maps. Earth's coastlines are Natural Earth data (public domain).
+  Stars and haze are decoration
 - **Velocity coloring** (C key): trails coloured by speed, blue (slow) to red (fast)
+- **Earlier moments** (`moment`, `showMoment`): the samples kept for charts, shown as computed. The simulation is paused
+  meanwhile and is not changed
 - **3D view**: Three.js, loaded on first use with an integrity check; shows the simulated x, y, z with the same
   colours, orbit lines, trails and names
 

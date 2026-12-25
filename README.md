@@ -10,7 +10,8 @@ Real-time N-body physics simulations + intelligent Q&A system for orbital mechan
 
 - 🤖 **RAG-powered chatbot** - 1,236 documents, local LLM, numbered sources for every answer
 - 🎬 **Live simulations** - REBOUND N-body engine, 30 FPS
-- 🎨 **Advanced visualization** - Orbit trails, velocity coloring, steady auto-scaling, 3D view of real x, y, z positions
+- 🎨 **Space view** - The simulated x, y, z positions in perspective or from above, with true orbit shapes, trails and planets drawn in the browser
+- ⏪ **Timeline** - Look back at any computed moment, or open another date
 - 🌍 **Real NASA data** - JPL Horizons + exoplanet archive; minimum and estimated planet masses are marked
 - 📅 **Positions for a date** - The planets on any date from 1600 to 2500, with steps by day, month or year
 - 📈 **Charts and export** - Orbital elements and numerical errors over time; CSV and JSON files
@@ -146,10 +147,11 @@ result is labelled as an AI estimate, not observational data.
 ### Orbit Lines and Trails
 Trails show where a body has been. Orbit lines show the ellipse it would follow around the main mass alone, from
 its current position and speed. They are drawn only when one mass dominates, the orbit is closed and no heavier
-neighbour holds the body; elsewhere the trail alone shows the motion. Both are switched in the Display menu.
+neighbour holds the body; elsewhere the trail alone shows the motion. Both are switched in the View menu.
 
 ### Bodies
-The list on the left shows each body's distance. Select one there or in the view to see its speed, orbit and mass.
+Select a body in the row under the view or in the view itself to see its distance, speed, orbit and mass. The large
+portraits show what a body looks like. In the view, sizes are symbols, not to scale; distances follow the ruler.
 
 ### Auto-Scaling
 The view is centred on the centre of mass and keeps a steady scale. Systems with very different orbit
@@ -209,15 +211,19 @@ Objects named in a question are also looked up directly in the full dataset file
 
 ## 🎮 Controls
 
-- **Under the view:** Reset, Play or Pause, Date, Speed (1 to 16×), NASA data, Screenshot, Record
-- **Above the view:** 2D or 3D, Scale, and the Display menu (orbit lines, trails and their length, labels, glow,
-  trails coloured by speed)
-- **Results under the view:** charts over time, Accuracy, Elements, CSV and JSON
-- **Left panel:** bodies and Custom system. Both side panels can be hidden with the buttons at the top right
-- **Phones:** the same controls in four sections: Simulation, Bodies, Charts and Assistant
+- **One bar at the top:** type a system to simulate it, or a question to ask the assistant
+- **Explore:** drag to turn, scroll or pinch to zoom, double-click to return. *In space* or *From above*; the View menu
+  holds the scale, 3D with Three.js, orbit lines, trails and their length, labels, glow and trails coloured by speed.
+  *Capture* saves a picture or a recording
+- **Analyse:** charts of one body or of all bodies, a table of the orbital elements, the accuracy report, the orbit plot,
+  CSV and JSON
+- **Build:** your own system, one body at a time, with a preview of its starting positions
+- **Ask:** the assistant. Answers with numbers show them large, with a drawing where one fits
+- **Timeline at the bottom:** Play or Pause, Reset, date, speed (1 to 16×). Drag back to see an earlier computed moment;
+  Play returns to the simulation. For the solar system, drag past the newest moment to load that date
 
-**Keys:** Space play or pause, R reset, S screenshot, T trails, L labels, G glow, C speed colours, E energy error,
-Escape closes open panels
+**Keys:** Space play or pause, R reset, S screenshot, T trails, L labels, G glow, C speed colours, E charts and energy error,
+Escape closes open menus
 
 ---
 
@@ -335,6 +341,7 @@ astro-thesaurus/
 - Ollama - Ollama team
 - Llama 3.1 - Meta AI
 - NASA JPL - Data sources
+- Natural Earth - Coastlines on the drawn Earth (public domain)
 
 ---
 

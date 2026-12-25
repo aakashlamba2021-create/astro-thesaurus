@@ -3,6 +3,7 @@ import calendar
 import csv
 import io
 import json
+import math
 import pathlib
 import re
 import shutil
@@ -373,3 +374,136 @@ def test_retrieved_notes_fold_into_the_sources(tmp_path):
                    f" splitAnswer({{answer_type: 'ai', text: 'One\\n\\nTwo', sources: {source}}}), splitAnswer({{answer_type: 'database', text: 'A\\n\\nB'}})]", tmp_path)
     # Nothing is dropped, and a language model's answer is never cut
     assert got == [["Answer [1]", "Note [2]\n\nNote [3]"], ["One\n\nTwo", ""], ["A\n\nB", ""]]
+
+
+# ── The space view ──
+
+def test_the_view_from_above_keeps_directions_and_the_space_view_keeps_the_centre(tmp_path):
+    before = RUNNING + """page.js("Object.assign(stage, {x: 400, y: 300, reach: 200, yaw: 0, pitch: Math.PI / 2, depth: 0}); cam = {x: 0, y: 0, z: 0, fit: 2, log: false}");"""
+    above = evaluate("[[2, 0], [0, 2], [-1, 0]].map(p => { var q = toPixel({x: p[0], y: p[1], z: 0}); return [q.px, q.py]; })", tmp_path, before)
+    # North is towards the viewer: x to the right, y up, distances to scale
+    assert above == [pytest.approx([600, 300]), pytest.approx([400, 100]), pytest.approx([300, 300])]
+    tilted = evaluate("(() => { Object.assign(stage, {yaw: 1, pitch: 0.42, depth: 0.3}); return [toPixel({x: 0, y: 0, z: 0}), toPixel({x: 0, y: 0, z: 1})]; })()", tmp_path, before)
+    assert [tilted[0]["px"], tilted[0]["py"]] == pytest.approx([400, 300]) and tilted[1]["px"] == pytest.approx(400) and tilted[1]["py"] < 300
+
+
+def test_a_log_scale_compresses_distances_in_all_three_directions(tmp_path):
+    before = RUNNING + "page.js(\"Object.assign(stage, {x: 0, y: 0, reach: 100, yaw: 0, pitch: Math.PI / 2, depth: 0}); cam = {x: 0, y: 0, z: 0, fit: 10, log: true}\");"
+    flat, steep = evaluate("[toPixel({x: 5, y: 0, z: 0}).px, toPixel({x: 3, y: 0, z: 4}).px]", tmp_path, before)
+    assert flat > 50 and steep == pytest.approx(flat * 0.6)             # same distance, direction kept
+
+
+def test_the_orbit_line_starts_at_the_body(tmp_path):
+    # A quarter of a period after perihelion of an eccentric orbit: the point beside the body must be found
+    speed = CIRCULAR * ((1 + 0.5) / (1 - 0.5)) ** 0.5 * 0.5
+    near, far = evaluate(f"""(() => {{ var at = i => {{ var p = orbitLines([{SUN}, {body("P", 0, 1.5, CIRCULAR * ((1 - 0.5) / (1 + 0.5)) ** 0.5)}], 'solar').P; return [p.at, p.length]; }};
+        return [orbitLines([{SUN}, {body("P", 0, 0.5, speed * 2)}], 'solar').P.at, at()]; }})()""", tmp_path)
+    assert near % 144 == pytest.approx(0, abs=1e-6) or near % 144 == pytest.approx(144, abs=1e-6)       # perihelion is the first point
+    assert far[0] == pytest.approx(72, abs=1e-6)                        # aphelion is half-way round
+
+
+def test_coastlines_are_complete_and_inside_the_map(tmp_path):
+    rings, land, sea = evaluate("""(() => {
+        var points = COAST.split(';').map(ring => { var part = ring.split(','), x = +part[0], y = +part[1], out = [[x, y]];
+            for (var i = 0; i < part[2].length; i += 2) { x += part[2].charCodeAt(i) - 77; y += part[2].charCodeAt(i + 1) - 77; out.push([x, y]); } return out; });
+        var inside = (lon, lat) => points.reduce((n, ring) => n + [-720, 0, 720].reduce((m, s) => { var hit = false;
+            for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) { var a = ring[i], b = ring[j];
+                if ((a[1] > lat * 2) !== (b[1] > lat * 2) && lon * 2 < (b[0] - a[0]) * (lat * 2 - a[1]) / (b[1] - a[1]) + a[0] + s) hit = !hit; }
+            return m + hit; }, 0), 0) % 2 === 1;
+        return [points.every(r => r.length > 3 && r.every(p => Math.abs(p[1]) <= 180)), [[-100, 40], [20, 0], [100, 60], [134, -25], [-60, -10]].map(p => inside(p[0], p[1])),
+            [[-30, 0], [-150, 20], [80, -30], [170, 30]].map(p => inside(p[0], p[1]))]; })()""", tmp_path)
+    assert rings and land == [True] * 5 and sea == [False] * 4           # five continents, four places in the oceans
+
+
+# ── Timeline ──
+
+def run_to(*times):
+    frames = "".join(f"page.ws().reply({{type: 'frame', data: {{t: {t}, N: 2, energy_drift: 0, sample: {{elements: [{{name: 'P', primary: 'Star', a: {1 + t}, e: 0.1}}]}},"
+                     f" bodies: [Object.assign({{}}, star), Object.assign({{}}, star, {{name: 'P', mass: 1e-6, x: {1 + t}, color: '#123456', type: 'planet'}})]}}}});" for t in times)
+    return RUNNING + "var star = {name: 'Star', mass: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, radius: 9, color: '#fff200', type: 'star'};" + frames
+
+
+def test_an_earlier_moment_shows_its_own_positions_and_play_returns_to_the_simulation(tmp_path):
+    shown = "[page.js('simState.currentBodies[1].x'), page.$('hs-t').textContent, page.$('body-list').children[1].children[2].textContent]"
+    got = play(run_to(1, 2, 3) + f"""page.js('pauseForLook(); showMoment(nearestSample(1.1))'); var past = {shown};
+        var look = page.js('simState.currentBodies[1].color + simState.currentBodies[1].type');
+        page.ws().reply({{type: 'frame', data: {{t: 3.1, N: 2, energy_drift: 0, bodies: page.js('simState.lastFrame.bodies')}}}});
+        var still = {shown}, facts = page.js("latestElements().P.a"); page.$('btn-pause').fire('click');
+        page.result = [past, look, still, facts, {shown}, page.sent().slice(-2)]""", tmp_path)["result"]
+    past, look, still, facts, live, sent = got
+    assert past == [2, "1.000", "2.000"] and look == "#123456planet"
+    assert still == past and facts == 2                                  # the last frame before the pause does not disturb it
+    assert live[0] == 4 and sent == ["pause", "resume"]
+
+
+def test_a_reset_leaves_the_earlier_moment(tmp_path):
+    got = play(run_to(1, 2) + "page.js('showMoment(simHistory.samples[0])'); page.$('btn-reset').fire('click'); page.result = page.js('moment')", tmp_path)
+    assert got["result"] is None
+
+
+def test_the_time_bar_ends_at_a_round_time_after_the_newest_moment(tmp_path):
+    assert evaluate("[0.3, 1, 1.01, 4.9, 60, 1500].map(roundUp)", tmp_path) == pytest.approx([0.5, 1, 2, 5, 100, 2000])
+    ticks = evaluate("timeTicks('2026-12-25 00:00 UTC', 0, 10, 5).map(k => [k.text, k.t])", tmp_path)
+    assert [t[0] for t in ticks] == ["2028", "2030", "2032", "2034", "2036"]
+    assert ticks[0][1] == pytest.approx((365 + 7) / 365.25, abs=1e-9)    # 1 January 2028
+
+
+# ── One bar for systems and questions, and answers with a headline ──
+
+@pytest.mark.parametrize("text, question", [
+    ("solar system", False), ("hohmann transfer earth to mars", False), ("simulate the orbit of Mars?", False), ("binary stars", False),
+    ("How far is Jupiter from the Sun?", True), ("what is a hohmann transfer", True), ("plot the orbit of mars", True), ("earth and moon?", True)])
+def test_the_bar_tells_questions_from_systems(tmp_path, text, question):
+    assert evaluate(f"isQuestion({json.dumps(text)})", tmp_path) is question
+
+
+def test_a_question_in_the_bar_goes_to_the_assistant_and_not_to_the_engine(tmp_path):
+    state = play("page.$('sim-input').value = 'What is Saturn?'; page.$('sim-go').fire('click'); page.result = [page.js('currentView'), page.js('chatBusy'), page.sent()]", tmp_path)
+    assert state["result"] == ["ask", True, []]
+
+
+def test_the_headline_is_the_number_of_the_answer(tmp_path):
+    got = evaluate("[{transfer_days: 258.9, total_delta_v_km_s: 5.6}, {period_days: 686.97}, {period_days: 10759}, {x: 1}, null].map(answerHeadline)", tmp_path)
+    assert got == [["258.9", "days"], ["687", "days"], ["29.46", "years"], None, None]
+
+
+def test_a_note_keeps_every_line(tmp_path):
+    note = evaluate(r"parseNote('SOLAR SYSTEM PLANET: Mars\nEccentricity: 0.0934\nPolar caps of ice\nDOMAIN: orbital_dynamics [1]')", tmp_path)
+    assert note == {"kind": "Solar system planet", "title": "Mars", "rows": [["Eccentricity", "0.0934"]], "rest": ["Polar caps of ice"], "topic": "orbital dynamics [1]"}
+    assert evaluate("parseNote('A sentence that is not a note.')", tmp_path) is None
+
+
+def test_the_figure_uses_the_numbers_of_the_answer(tmp_path):
+    transfer, orbit, none = evaluate("""[{data: {from: 'mars', to: 'earth', transfer_days: 258.9, delta_v1_km_s: 2.65, delta_v2_km_s: 2.946}},
+        {data: {semi_major_axis_au: 1.524, eccentricity: 0.0934, period_days: 686.97}, sources: [{title: 'Mars two-body orbit'}]}, {data: null}].map(figureOf)""", tmp_path)
+    assert transfer["kind"] == "transfer" and (transfer["r1"], transfer["r2"], transfer["days"]) == (1.524, 1, 258.9)
+    assert (orbit["kind"], orbit["name"], orbit["a"], orbit["e"]) == ("orbit", "Mars", 1.524, 0.0934) and none is None
+
+
+def test_the_figure_moves_by_keplers_equation(tmp_path):
+    share, e = 0.2, 0.6
+    angle = evaluate(f"trueAnomaly({share}, {e})", tmp_path)
+    eccentric = 2 * math.atan(math.sqrt((1 - e) / (1 + e)) * math.tan(angle / 2))
+    assert eccentric - e * math.sin(eccentric) == pytest.approx(2 * math.pi * share)
+
+
+# ── Analyse and Build ──
+
+def test_the_chart_shows_one_body_or_all_as_a_change(tmp_path):
+    got = play(run_to(1, 2) + """var b = page.$('btn-compare'), of = () => [page.js('chartQuantity()'), page.$('analyse-title').textContent];
+        page.js("setView('charts')"); var one = of(); b.fire('click'); page.result = [one, of()]""", tmp_path)["result"]
+    assert got == [["a", "Orbit of P over time"], ["a_change", "Every orbit on one scale"]]
+
+
+def test_a_tilted_orbit_leaves_the_plane_in_the_preview_as_on_the_server(tmp_path):
+    from simulation_service import custom_scenario
+    bodies, preview = evaluate("(() => { editorBodies[2].anomaly = '50'; var b = customBodies(editorBodies).bodies; return [b, previewSystem(b)]; })()", tmp_path)
+    placed = {b["name"]: b for b in custom_scenario("Mine", bodies)["scenario"]["bodies"]}
+    giant = [b for b in preview if b["name"] == "Tilted giant"][0]
+    assert abs(giant["z"]) > 0.1 and giant["z"] == pytest.approx(placed["Tilted giant"]["z"] - placed["Star"]["z"], abs=1e-9)
+
+
+def test_the_editor_shows_one_body_at_a_time_and_starts_all(tmp_path):
+    got = play("""page.js("chooseEditorBody('Tilted giant')"); var hidden = page.$('editor-bodies').children.map(c => c.hidden);
+        page.$('editor-start').fire('click'); page.ws().open(); page.result = [hidden, page.message().custom_bodies.length]""", tmp_path)["result"]
+    assert got == [[True, True, False], 3]

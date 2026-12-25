@@ -3,19 +3,22 @@
 ## Redesign (branch `ui-redesign`, not merged)
 
 ### Added
-- Bodies panel with distances and the facts of the selected body, orbit lines, a distance ruler, a calendar, and a
-  preview in the editor for custom systems.
-- Charts over time, the accuracy report and the orbital elements in one panel under the simulation.
-- On phones, one section at a time with larger buttons.
+- The simulation fills the window and is seen in space, with perspective, or exactly from above. Drag, scroll and pinch
+  turn and zoom it. Planets, moons and stars are drawn as lit globes in the browser, without picture files.
+- Timeline: look back at any computed moment, or drag ahead to load another date of the solar system.
+- One bar for systems and questions.
+- A portrait and the facts of the selected body, orbit lines, a distance ruler and a calendar.
+- Analyse: one body or all bodies in one chart, with a small chart of each.
+- Build: one body at a time, with sliders and a live preview of the starting positions.
+- Ask: numbers of an answer shown large, with a drawing of the orbit or transfer.
 
 ### Changed
-- New look: neutral dark colours, one typeface, drawn icons. Planets have natural colours in the drawing.
-- Drawing settings moved into the Display menu. The trail length slider now runs from short to long.
+- Four screens (Explore, Analyse, Build, Ask) replace the panels on the left, on the right and under the view.
+- Drawing settings are in the View menu. The trail length slider now runs from short to long.
 - The orbital plot shows distance and speed on separate axes. Its numbers are unchanged.
-- Without a language model, further stored notes open together with the sources.
+- E opens or closes Analyse, which holds the energy error. New custom systems get calmer default colours.
 
-Physics, datasets, server messages and keyboard shortcuts are unchanged. New custom systems get calmer default
-colours, and E now shows or hides the results panel with the energy error.
+Physics, datasets, the API, server messages and the other keyboard shortcuts are unchanged.
 
 ## 2.2 (not released yet)
 

@@ -47,7 +47,7 @@ const sandbox = {
   requestAnimationFrame: () => 0, cancelAnimationFrame() {}, performance: { now: () => 0 }, navigator: {},
   location: { hostname: 'localhost', port: '8000', protocol: 'http:', origin: 'http://localhost:8000' },
   fetch: () => new Promise(() => {}), innerWidth: 800, innerHeight: 600, addEventListener: window.addEventListener,
-  devicePixelRatio: 1,
+  devicePixelRatio: 1, AbortController,
 };
 const context = vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), context);
