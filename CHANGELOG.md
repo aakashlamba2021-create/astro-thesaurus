@@ -18,6 +18,15 @@
 - The orbital plot shows distance and speed on separate axes. Its numbers are unchanged.
 - E opens or closes Analyse, which holds the energy error. New custom systems get calmer default colours.
 
+### After the usability audit
+- The search bar and its button keep their place and size while typing and while a simulation runs. Suggestions are a
+  list attached to the bar, for mouse, touch and keyboard.
+- Three kinds of button (primary, secondary, ghost) with one shape and one text size.
+- The view tools stand directly above the timeline, on phones too. The examples are in a grid, and those of the
+  assistant stand at its question field.
+- "Create custom system" is the main action of the start screen. Repeated instructions are gone.
+- Clearer keyboard focus, a main landmark, and a tab order that follows the screen.
+
 Physics, datasets, the API, server messages and the other keyboard shortcuts are unchanged.
 
 ## 2.2 (not released yet)

@@ -20,7 +20,8 @@
       --dark: #0b0d12;
       --accent: #f0b27a;
       --glass: rgba(22, 24, 30, .72);
-      --glass-2: rgba(62, 66, 77, .75);
+      --button: rgba(58, 62, 73, .82);
+      --button-hover: rgba(84, 89, 103, .9);
       --menu: rgba(20, 22, 28, .96);
       --line: rgba(255, 255, 255, .14);
       --gold: #f0c070;
@@ -106,6 +107,11 @@
     h3 { font-size: 18px; font-weight: 500; }
     :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 10px; }
     ::placeholder { color: var(--soft); opacity: 1; }
+    /* Inside a scrolling row an outer ring would be cut off */
+    :is(.segmented, .ed-tabs, #tiles, #body-list, #chat-msgs, #editor-bodies) :focus-visible { outline-offset: -3px; }
+    :is(.segmented, #tiles) .ghost[aria-pressed=true]:not(.tile):focus-visible { outline-color: var(--dark); outline-offset: -5px; }
+    :focus-visible:is(.primary, .secondary, .ghost, #track) { border-radius: 22px; }
+    :is(.sim-bar, .chat-form):has(:is(input, textarea):focus-visible) { box-shadow: 0 0 0 1px var(--ink); }
 
     .sr-only {
       position: absolute;
@@ -127,18 +133,24 @@
       flex: none;
       min-height: 44px;
       padding: 0 18px;
-      border-radius: 22px;
-      background: var(--glass);
-      line-height: 1.2;
       white-space: nowrap;
-      transition: background-color .15s;
     }
 
-    .btn:hover { background: var(--glass-2); }
+    /* Every button is one of three kinds and shares its shape and text.
+       primary: the main action, and the chosen option of a group. secondary: other actions. ghost: choices and navigation */
+    .primary, .secondary, .ghost { border-radius: 22px; font-weight: 500; line-height: 1.2; transition: background-color .15s, color .15s; }
+    .primary, .ghost:is([aria-pressed=true], [aria-current=true]):not(.switch, .body-row), .secondary.toggle[aria-pressed=true] { background: var(--ink); color: var(--dark); }
+    .secondary { background: var(--button); color: var(--ink); }
+    .ghost { background: none; color: var(--soft); }
+    .primary:hover { background: #fff; }
+    .secondary:hover { background: var(--button-hover); }
+    .ghost:hover { color: var(--ink); }
+    .ghost:is([aria-pressed=true], [aria-current=true]):not(.switch, .body-row):hover { color: var(--dark); }
     .btn:disabled { opacity: .5; cursor: not-allowed; }
-    .btn.go { background: var(--ink); color: var(--dark); font-weight: 500; }
-    .btn.go:hover { background: #fff; }
-    .icon-only { width: 44px; padding: 0; gap: 0; font-size: 0; }
+
+    /* The name stays in the button for screen readers, outside its visible part */
+    .icon-only { width: 44px; padding: 0; gap: 44px; justify-content: flex-start; overflow: hidden; }
+    .icon-only::before { margin-left: 12px; }
 
     #rail, #playback, #body-list, .segmented { -webkit-user-select: none; user-select: none; }
 
@@ -146,16 +158,11 @@
       display: inline-flex;
       flex: none;
       max-width: 100%;
-      padding: 4px;
-      border-radius: 26px;
+      border-radius: 22px;
       background: var(--glass);
       overflow-x: auto;
       scrollbar-width: none;
     }
-
-    .segmented .btn { min-height: 40px; padding: 0 16px; border-radius: 20px; background: none; color: var(--soft); }
-    .segmented .btn:hover { color: var(--ink); }
-    .segmented .btn[aria-pressed=true] { background: var(--ink); color: var(--dark); font-weight: 500; }
 
     .field {
       height: 44px;
@@ -277,20 +284,12 @@
       align-items: center;
       justify-content: center;
       gap: 4px;
-      width: 68px;
+      width: 70px;
       height: 62px;
-      border-radius: 18px;
-      font-size: 13px;
-      line-height: 1.3;
-      color: var(--soft);
-      transition: background-color .15s, color .15s;
     }
 
-    .rail-btn:hover { color: var(--ink); }
-    .rail-btn[aria-current=true] { background: var(--ink); color: var(--dark); }
-
     /* ══════ EXPLORE: title and command bar ══════ */
-    #topbar { position: absolute; z-index: 9; left: var(--side); right: 32px; top: 24px; pointer-events: none; }
+    #topbar { position: absolute; z-index: 13; left: var(--side); right: 32px; top: 24px; pointer-events: none; }
     #topbar > * { pointer-events: auto; }
     .view-title { max-width: min(330px, 28vw); }
     .view-title h2 { font-size: 34px; }
@@ -316,11 +315,25 @@
     .sim-bar:focus-within { border-color: var(--ink); }
     #sim-input { flex: 1; height: 100%; border: 0; outline: 0; background: none; font-size: 16px; text-overflow: ellipsis; }
 
-    /* The script writes a symbol here; people see what will happen */
-    #sim-go { gap: 0; font-size: 0; }
-    #sim-go::after { content: 'Simulate'; font-size: 15px; }
-    #sim-go[data-kind=ask]::after { content: 'Ask'; }
-    #sim-go[title=Cancel]::after { content: 'Cancel'; }
+    /* One width for Simulate, Ask and Cancel, so the field beside it never changes size */
+    #sim-go { width: 108px; }
+
+    /* Attached to the bar and outside the flow: opening it moves nothing */
+    #sim-suggestions {
+      position: absolute;
+      left: -1px;
+      right: -1px;
+      top: calc(100% + 9px);
+      padding: 8px;
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      background: var(--menu);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, .55);
+    }
+
+    #sim-suggestions li { display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 16px; cursor: pointer; }
+    #sim-suggestions li:hover { background: rgba(255, 255, 255, .08); }
+    #sim-suggestions li[aria-selected=true] { background: var(--button); box-shadow: inset 0 0 0 2px var(--ink); }
 
     /* Messages about the simulation: they stay while something is loading or wrong, and fade when all is well */
     #status-bar {
@@ -354,11 +367,12 @@
     #empty-state { position: absolute; z-index: 3; left: var(--side); top: 0; bottom: 120px; width: min(560px, 50vw); display: flex; flex-direction: column; justify-content: center; gap: 18px; }
     #empty-state h2 { font-size: clamp(40px, 5vw, 72px); line-height: 1.02; }
     #empty-state p { max-width: 44ch; font-size: 17px; color: var(--soft); }
-    .examples { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
-    .empty-more { display: flex; flex-wrap: wrap; gap: 10px; }
+    .examples, .empty-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px; }
+    .examples .btn { justify-content: flex-start; }
+    #examples-title { margin: 10px 0 -8px; font-size: 14px; color: var(--soft); }
 
     /* ══════ EXPLORE: the selected body, over the dark side of its portrait ══════ */
-    #body-detail { position: absolute; z-index: 3; right: 40px; bottom: 176px; width: 352px; }
+    #body-detail { position: absolute; z-index: 3; right: 40px; bottom: 222px; width: 352px; }
 
     #body-detail::before {
       content: '';
@@ -377,12 +391,12 @@
     .detail-actions { display: flex; gap: 10px; margin-top: 18px; }
 
     /* ══════ EXPLORE: view tools and the row of bodies ══════ */
-    #tools { position: absolute; z-index: 11; left: var(--side); bottom: 184px; display: flex; gap: 10px; }
-    #display-menu { left: 0; bottom: 56px; width: 330px; max-height: calc(100dvh - 270px); overflow-y: auto; }
+    #tools { position: absolute; z-index: 11; left: var(--side); bottom: 96px; display: flex; gap: 10px; }
+    #display-menu { left: 0; bottom: 56px; width: 330px; max-height: calc(100dvh - 170px); overflow-y: auto; }
     #capture-menu { left: 240px; bottom: 56px; display: grid; gap: 8px; }
     #capture-menu .btn { justify-content: flex-start; }
 
-    #display-menu .switch { justify-content: space-between; width: 100%; padding: 0 4px; background: none; border-radius: 10px; }
+    #display-menu .switch { justify-content: space-between; width: 100%; }
 
     #display-menu .switch::after {
       content: '';
@@ -393,7 +407,7 @@
     }
 
     #display-menu .switch[aria-pressed=true]::after { background: radial-gradient(circle at 31px 13px, var(--dark) 9.5px, transparent 10px) var(--accent); }
-    #display-menu .slider { padding: 0 4px; color: var(--ink); font-size: 15px; }
+    #display-menu .slider { padding: 0 18px; color: var(--ink); font-size: 15px; }
     #display-menu .phone-only { display: none; }
     #btn-scale { width: 100%; margin: 8px 0; }
 
@@ -406,7 +420,7 @@
       z-index: 4;
       left: var(--side);
       right: 32px;
-      bottom: 96px;
+      bottom: 152px;
       display: flex;
       gap: 48px;
       overflow-x: auto;
@@ -427,8 +441,8 @@
 
     /* ══════ TIMELINE ══════ */
     #playback { position: absolute; z-index: 8; left: var(--side); right: 32px; bottom: 20px; height: 64px; display: flex; align-items: center; gap: 14px; }
-    #btn-pause { width: 56px; height: 56px; border-radius: 50%; }
-    #btn-reset { background: none; }
+    #btn-pause { width: 56px; height: 56px; border-radius: 28px; }
+    #btn-pause::before { margin-left: 18px; }
     #btn-date { --icon: var(--i-date); position: relative; width: 196px; flex: none; text-align: left; line-height: 1.2; white-space: nowrap; }
     #hud-date { display: block; font-size: 25px; font-weight: 300; letter-spacing: -.01em; }
     .elapsed { font-size: 13px; color: var(--soft); }
@@ -450,18 +464,15 @@
     .looking-back #track-knob { box-shadow: 0 0 0 6px rgba(255, 255, 255, .14), inset 0 0 0 7px var(--ink), inset 0 0 0 12px var(--dark); }
 
     /* ══════ DATE ══════ */
-    #date-bar { left: 60px; bottom: 76px; width: 360px; max-height: calc(100dvh - 120px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    #date-bar { left: var(--side); bottom: 86px; width: 360px; max-height: calc(100dvh - 120px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
     .date-row { display: flex; align-items: center; gap: 8px; }
     #date-day, .date-row select, #date-show { flex: 1; }
     .date-row .field { padding: 0 9px; font-size: 15px; }
     #date-time { width: 116px; }
     #cal-year { width: 86px; }
     #cal-days { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: 13px; line-height: 28px; color: var(--soft); }
-    .cal-day { height: 38px; border-radius: 19px; font-size: 15px; color: var(--ink); }
-    .cal-day:hover { background: rgba(255, 255, 255, .12); }
-    .cal-day[aria-pressed=true] { background: var(--ink); color: var(--dark); font-weight: 500; }
-    .date-row .btn:not(.icon-only) { padding: 0 14px; background: var(--glass-2); }
-    .date-row .btn.go { background: var(--ink); }
+    .cal-day { height: 38px; font-size: 15px; }
+    #btn-nasa { flex: 1; }
 
     /* ══════ ANALYSE ══════ */
     .space { position: absolute; z-index: 4; left: var(--side); top: 0; bottom: 104px; display: none; }
@@ -476,7 +487,6 @@
     #chart-element-note { margin: 6px 0 14px; font-size: 16px; color: var(--soft); }
     .chart-controls { display: flex; flex-wrap: wrap; gap: 10px; }
     .chart-options { display: flex; flex-wrap: wrap; gap: 10px; }
-    .chart-options > .btn[aria-pressed=true] { background: var(--ink); color: var(--dark); font-weight: 500; }
     #dock { flex: 1; display: flex; flex-direction: column; min-height: 0; margin-top: 12px; }
     .dock-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
     #dock-accuracy, #dock-elements { overflow: auto; padding-top: 12px; }
@@ -490,13 +500,14 @@
     .chart-canvas-box canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 
     #tiles { display: flex; gap: 4px; margin-top: 8px; overflow-x: auto; scrollbar-width: none; }
-    .tile { flex: 1 0 104px; padding: 10px; border-radius: 16px; text-align: left; line-height: 1.3; }
-    .tile:hover { background: rgba(255, 255, 255, .07); }
-    .tile[aria-pressed=true] { background: rgba(255, 255, 255, .13); }
+    .tile { flex: 1 0 104px; padding: 10px 0; text-align: left; }
+    .tile > * { margin-inline: 12px; }
     .tile span { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 500; white-space: nowrap; }
     .tile span canvas { width: 20px; height: 20px; flex: none; }
-    .tile b { display: block; margin: 3px 0; font-size: 13px; font-weight: 400; color: var(--soft); white-space: nowrap; }
-    .tile > canvas { display: block; width: 100%; height: 34px; }
+    .tile b { display: block; margin-block: 3px; font-size: 13px; font-weight: 400; opacity: .82; white-space: nowrap; }
+    .tile > canvas { display: block; width: calc(100% - 24px); height: 34px; }
+    /* The lines keep the colours of the bodies, so a chosen tile stays dark */
+    .tile.ghost[aria-pressed=true], .tile.ghost[aria-pressed=true]:hover { background: var(--button); color: var(--ink); }
 
     .analyse-side { width: 330px; display: flex; flex-direction: column; gap: 12px; padding-top: 286px; }
     .analyse-side .hint { font-size: 13px; line-height: 1.45; }
@@ -522,9 +533,11 @@
     #ask { width: min(620px, 46vw); bottom: 20px; flex-direction: column; gap: 14px; padding-top: 28px; }
     #chat-msgs { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; scrollbar-width: thin; padding-right: 10px; }
     #chat-msgs > * { flex: none; }
-    .welcome h2 { font-size: 40px; margin-bottom: 12px; }
-    .welcome p { max-width: 52ch; font-size: 17px; color: var(--soft); }
-    .wc-exs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+    /* Before the first question the examples stand directly above the field they fill */
+    .welcome { margin: auto -10px 0 0; }
+    .welcome h2 { font-size: 40px; }
+    .wc-exs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 10px; margin-top: 18px; }
+    .wc-exs .btn { justify-content: flex-start; }
     .msg { overflow-wrap: anywhere; }
     .msg-u { margin-top: 26px; font-size: 34px; font-weight: 300; line-height: 1.12; letter-spacing: -.02em; text-wrap: balance; }
     .msg-a { display: flex; flex-direction: column; gap: 16px; font-size: 17px; line-height: 1.55; }
@@ -555,8 +568,7 @@
     .msg-note b { font-weight: 500; }
     .msg-note ul { margin: 2px 0 0 18px; list-style: disc; }
     .msg-err { padding: 12px 16px; border-radius: 16px; background: rgba(255, 147, 130, .16); }
-    .btn-replay { align-self: flex-start; min-height: 44px; padding: 0 18px; border-radius: 22px; background: var(--glass); font-size: 15px; }
-    .btn-replay:hover { background: var(--glass-2); }
+    .btn-replay { align-self: flex-start; }
     .typing { flex-direction: row; gap: 7px; }
     .typing span { width: 9px; height: 9px; border-radius: 50%; background: var(--soft); animation: wait 1.2s infinite; }
     .typing span:nth-child(2) { animation-delay: .15s; }
@@ -576,9 +588,9 @@
     #editor-name:focus { border-color: var(--ink); }
     .ed-tabs { display: flex; gap: 8px; flex: none; overflow-x: auto; scrollbar-width: none; }
     #editor-tabs { display: contents; }
-    .ed-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; flex: 1 0 84px; max-width: 110px; height: 108px; padding: 0 6px; border: 1px solid transparent; border-radius: 20px; background: var(--glass); font-size: 14px; line-height: 1.2; }
-    .ed-tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ed-tab[aria-pressed=true] { border-color: var(--ink); background: var(--glass-2); }
+    .ed-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; flex: 1 0 84px; max-width: 110px; height: 108px; padding: 0; }
+    .ed-tab span { max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ed-tab[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ink); }
     .ed-tab canvas { height: 42px; }
     #editor-bodies { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding-right: 10px; }
     .ed-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
@@ -592,8 +604,7 @@
     .ed-body .btn { margin-top: 14px; }
     .ed-foot { flex: none; display: grid; gap: 10px; }
     .ed-foot .row { display: flex; gap: 10px; }
-    #editor-start { flex: 1; min-height: 56px; border-radius: 28px; font-size: 17px; }
-    #editor-reset { min-height: 56px; border-radius: 28px; }
+    #editor-start { flex: 1; }
     #editor-error { color: var(--red); }
     #editor-error:empty { display: none; }
     #editor-preview-note { font-size: 13px; color: var(--soft); }
@@ -603,6 +614,7 @@
       .sim-bar { left: auto; right: 0; transform: none; }
       #status-bar { left: auto; right: 32px; transform: none; }
       #body-detail { width: 300px; right: 32px; }
+      #body-detail::before { right: -32px; }
       #detail-name { font-size: min(56px, var(--name-size, 56px)); }
       .facts dd { font-size: 17px; }
       .body-row b { display: none; }
@@ -614,11 +626,11 @@
     }
 
     @media (max-width: 1000px) and (min-width: 761px) {
-      #body-detail { bottom: 244px; }
+      #body-detail { bottom: 222px; }
     }
 
     @media (max-height: 760px) and (min-width: 761px) {
-      #body-detail { bottom: 164px; }
+      #body-detail { bottom: 214px; }
       #detail-name { font-size: min(48px, var(--name-size, 48px)); }
       #detail-kind { margin-bottom: 8px; }
       .facts { gap: 6px 20px; }
@@ -634,33 +646,34 @@
       #rail { inset: auto 0 0 0; width: auto; height: var(--nav); flex-direction: row; align-items: flex-start; justify-content: space-around; gap: 0; padding: 4px 8px; background: #0a0c11; }
       .mark { display: none; }
       .rail-btn { width: 76px; height: 56px; }
-      #topbar { right: 16px; top: 12px; }
+      #topbar { right: 16px; top: 12px; display: flex; flex-direction: column-reverse; gap: 8px; }
       .view-title { max-width: none; }
       .view-title h2 { font-size: 26px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .view-title p { margin-top: 2px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .sim-bar { position: static; width: 100%; height: 52px; margin-top: 8px; padding-left: 18px; padding-right: 3px; }
-      #status-bar { left: 16px; right: 16px; top: 204px; }
-      #tools { bottom: auto; top: 148px; }
-      .is-empty #topbar .sim-bar { margin-top: 0; }
+      .sim-bar { position: static; width: 100%; flex: none; height: 52px; padding-left: 18px; padding-right: 3px; }
+      #status-bar { left: 16px; right: 16px; top: 152px; }
+      #tools { bottom: calc(var(--nav) + 74px); }
+      #sim-suggestions { left: 0; right: 0; top: 60px; }
       #display-menu, #capture-menu { position: fixed; left: 16px; right: 16px; bottom: calc(var(--nav) + 10px); width: auto; max-height: calc(100dvh - 110px); }
       .shortcuts { display: none; }
       #display-menu .phone-only { display: flex; }
-      #btn-capture { gap: 0; width: 44px; padding: 0; font-size: 0; }
-      #tools .segmented .btn { min-height: 44px; padding: 0 12px; }
-      #tools .segmented { padding: 0; }
+      #btn-capture { gap: 44px; width: 44px; padding: 0; justify-content: flex-start; overflow: hidden; }
+      #btn-capture::before { margin-left: 12px; }
+      #tools .segmented .btn { padding: 0 12px; }
       #empty-state { right: 16px; width: auto; top: 80px; bottom: calc(var(--nav) + 10px); justify-content: flex-start; gap: 12px; overflow-y: auto; }
       #empty-state h2 { font-size: 38px; }
       #empty-state p { font-size: 15px; }
-      #body-detail { left: 16px; right: 16px; width: auto; bottom: calc(var(--nav) + 144px); }
+      #body-detail { left: 16px; right: 16px; width: auto; bottom: calc(var(--nav) + 188px); }
       #body-detail::before { inset: -10px 40% -10px -40px; }
       #detail-name { font-size: min(46px, var(--name-size, 46px)); }
       #detail-kind { margin: 0 0 8px; font-size: 14px; }
       .facts { grid-template-columns: repeat(2, auto); justify-content: start; gap: 6px 18px; }
       .facts dd { font-size: 16px; }
       .detail-actions { display: none; }
-      #body-list, #body-list.many { left: 0; right: 0; bottom: calc(var(--nav) + 76px); justify-content: flex-start; gap: 20px; padding: 0 16px; }
+      #body-list, #body-list.many { left: 0; right: 0; bottom: calc(var(--nav) + 124px); justify-content: flex-start; gap: 20px; padding: 0 16px; }
       #playback { right: 16px; bottom: calc(var(--nav) + 6px); gap: 6px; }
       #btn-pause { width: 48px; height: 48px; }
+      #btn-pause::before { margin-left: 14px; }
       #btn-date { width: 104px; min-height: 48px; }
       #btn-date::before { display: none; }
       #hud-date, .no-date .elapsed b { font-size: 17px; }
@@ -674,8 +687,6 @@
       #analyse-title { font-size: 28px; }
       #chart-element-note { margin: 4px 0 10px; font-size: 15px; }
       .chart-controls, .chart-options { gap: 8px; }
-      .segmented .btn { min-height: 44px; }
-      .segmented { padding: 0; }
       #tiles { flex-wrap: wrap; overflow: visible; }
       .tile { flex: 1 0 calc(50% - 4px); }
       #chart-element-box { min-height: 250px; }
@@ -696,15 +707,18 @@
       #editor-preview-note { display: none; }
       #editor-panel { top: 250px; bottom: calc(var(--nav) + 8px); padding-top: 0; gap: 10px; }
       #editor-name { height: 44px; font-size: 26px; }
-      #editor-start, #editor-reset { min-height: 48px; padding: 0 12px; font-size: 15px; }
-      .ed-tab { height: 72px; gap: 4px; }
+      .ed-tab { height: 76px; gap: 3px; }
+      .ed-tab span { max-width: calc(100% - 24px); }
       .ed-tab canvas { height: 30px; }
       .ed-wide .field { height: 44px; }
       input[type=range], .ed-wide input[type=range] { height: 44px; }
-      #rec-badge { top: 196px; right: 16px; }
+      #rec-badge { top: 152px; right: 16px; }
     }
 
     @media (max-width: 760px) and (max-height: 740px) {
+      .view-title { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: baseline; }
+      .view-title h2 { font-size: 21px; }
+      #hud-desc { grid-area: 2 / 1 / 3 / 3; }
       #detail-name { font-size: min(32px, var(--name-size, 32px)); }
       #detail-kind { display: none; }
       .facts { grid-template-columns: repeat(3, auto); gap: 4px 16px; margin-top: 4px; }
@@ -715,6 +729,7 @@
     @media (max-width: 380px) {
       #tools { gap: 6px; }
       #tools .btn:not(#btn-capture) { padding: 0 10px; }
+      .ed-foot .btn { padding: 0 12px; }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -726,6 +741,17 @@
 
 <body data-view="sim" class="is-empty no-date">
 
+  <!-- ══════════════ RAIL ══════════════ -->
+  <nav id="rail" aria-label="Screens">
+    <h1 class="sr-only">Astro Thesaurus</h1>
+    <svg class="mark" viewBox="0 0 44 44" fill="none" stroke="#f6f4ef" stroke-width="2" aria-hidden="true"><ellipse cx="22" cy="22" rx="19" ry="8" transform="rotate(-32 22 22)"/><circle cx="22" cy="22" r="6.5" fill="#f6f4ef" stroke="none"/><circle cx="36.5" cy="10.5" r="3" fill="#f6f4ef" stroke="none"/></svg>
+    <button class="rail-btn ghost icon" id="nav-sim" aria-current="true">Explore</button>
+    <button class="rail-btn ghost icon" id="nav-charts" aria-current="false">Analyse</button>
+    <button class="rail-btn ghost icon" id="btn-editor" aria-current="false" title="Create custom system">Build</button>
+    <button class="rail-btn ghost icon" id="nav-chat" aria-current="false">Ask</button>
+  </nav>
+
+  <main>
   <!-- ══════════════ SPACE: fills the window behind every screen ══════════════ -->
   <div id="canvas-wrap">
     <canvas id="sim-canvas" role="img" aria-label="Space view of the simulated system. Drag to turn it, scroll to zoom, click a body to select it"></canvas>
@@ -734,16 +760,6 @@
   </div>
   <div id="rec-badge">Recording</div>
   <div id="body-tooltip"></div>
-
-  <!-- ══════════════ RAIL ══════════════ -->
-  <nav id="rail" aria-label="Screens">
-    <h1 class="sr-only">Astro Thesaurus</h1>
-    <svg class="mark" viewBox="0 0 44 44" fill="none" stroke="#f6f4ef" stroke-width="2" aria-hidden="true"><ellipse cx="22" cy="22" rx="19" ry="8" transform="rotate(-32 22 22)"/><circle cx="22" cy="22" r="6.5" fill="#f6f4ef" stroke="none"/><circle cx="36.5" cy="10.5" r="3" fill="#f6f4ef" stroke="none"/></svg>
-    <button class="rail-btn icon" id="nav-sim" aria-current="true">Explore</button>
-    <button class="rail-btn icon" id="nav-charts" aria-current="false">Analyse</button>
-    <button class="rail-btn icon" id="btn-editor" aria-current="false" title="Build your own system">Build</button>
-    <button class="rail-btn icon" id="nav-chat" aria-current="false">Ask</button>
-  </nav>
 
   <!-- ══════════════ EXPLORE ══════════════ -->
   <header id="topbar">
@@ -754,9 +770,10 @@
           title="Relative energy error of the integration. It measures numerical quality, not agreement with the real system."></span></p>
     </div>
     <div class="sim-bar">
-      <input id="sim-input" type="text" placeholder="Simulate a system or ask a question" autocomplete="off"
-        maxlength="2000" list="sim-suggestions" aria-label="Simulate a system or ask a question">
-      <button class="btn go" id="sim-go" title="Start simulation" aria-label="Start simulation">▶</button>
+      <input id="sim-input" type="text" placeholder="System or question" autocomplete="off" spellcheck="false"
+        maxlength="2000" aria-label="Simulate a system or ask a question" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sim-suggestions">
+      <button class="btn primary" id="sim-go">Simulate</button>
+      <ul id="sim-suggestions" role="listbox" aria-label="Example systems" hidden></ul>
     </div>
   </header>
 
@@ -767,12 +784,13 @@
 
   <div id="empty-state">
     <h2>Set a world in motion</h2>
-    <p>REBOUND computes the gravity between all bodies live. Describe any system above, or start with one of these.</p>
-    <div class="examples"></div>
+    <p>REBOUND computes the gravity between all bodies live.</p>
     <div class="empty-more">
-      <button class="btn" id="empty-date">Planets on a date</button>
-      <button class="btn" id="empty-editor">Build your own system</button>
+      <button class="btn primary" id="empty-editor">Create custom system</button>
+      <button class="btn secondary" id="empty-date">Planets on a date</button>
     </div>
+    <h3 id="examples-title">Examples</h3>
+    <div class="examples" role="group" aria-labelledby="examples-title"></div>
   </div>
 
   <div id="body-detail" hidden>
@@ -780,26 +798,118 @@
     <p id="detail-kind"></p>
     <dl class="facts" id="detail-facts"></dl>
     <div class="detail-actions">
-      <button class="btn" id="detail-charts">Orbit charts</button>
-      <button class="btn" id="detail-ask">Ask about it</button>
+      <button class="btn secondary" id="detail-charts">Orbit charts</button>
+      <button class="btn secondary" id="detail-ask">Ask about it</button>
     </div>
   </div>
 
+  <span id="body-list-unit" class="sr-only"></span>
+  <div id="body-list" role="group" aria-label="Bodies"></div>
+
+  <!-- ══════════════ ANALYSE ══════════════ -->
+  <section class="space" id="analyse" aria-label="Analyse">
+    <div class="analyse-main">
+      <h2 id="analyse-title">Orbits over time</h2>
+      <p id="chart-element-note"></p>
+      <div class="chart-controls">
+        <div class="segmented" role="group" aria-label="Results">
+          <button class="btn ghost" id="btn-overtime" aria-pressed="true" title="Orbits over time (E)">Charts</button>
+          <button class="btn ghost" id="btn-elems" title="Current orbital elements of every body">Table</button>
+          <button class="btn ghost" id="btn-accuracy" title="Numerical error and comparison with reference data">Accuracy</button>
+          <button class="btn ghost" id="btn-plot" aria-pressed="false" title="The last plot from the assistant">Orbit plot</button>
+        </div>
+        <div class="chart-options">
+          <div class="segmented" id="chart-quantity" role="group" aria-label="Orbital element to show"></div>
+          <button class="btn secondary toggle" id="btn-compare" aria-pressed="false">Compare all</button>
+          <button class="btn secondary toggle" id="btn-change" aria-pressed="false" title="Show the change since the start in percent">Change in %</button>
+        </div>
+      </div>
+      <div id="dock">
+        <div class="dock-body" id="dock-overtime">
+          <p id="charts-empty">Start a simulation to see how its orbits and its numerical error develop.</p>
+          <div id="chart-element-box" hidden>
+            <div class="chart-legend" id="chart-element-legend"></div>
+            <div class="chart-canvas-box"><canvas id="chart-element" role="img" aria-label="Orbital element over time"></canvas></div>
+          </div>
+          <div id="tiles" role="group" aria-label="Every body, each on its own scale"></div>
+        </div>
+        <div class="dock-body" id="dock-accuracy" role="group" aria-label="Accuracy report" tabindex="0" hidden></div>
+        <div class="dock-body" id="dock-elements" role="group" aria-label="Orbital elements" tabindex="0" hidden></div>
+      </div>
+      <div id="plot-wrap">
+        <p id="plot-empty">Ask for a plot, for example “plot the orbit of Mars”, and it appears here.</p>
+        <img id="plot-img" alt="Orbital plot">
+      </div>
+    </div>
+    <div class="analyse-side">
+      <h3>How far you can trust it</h3>
+      <div id="chart-error-box" hidden>
+        <div class="chart-legend" id="chart-error-legend"></div>
+        <div class="chart-canvas-box"><canvas id="chart-error" role="img" aria-label="Energy and angular momentum error over time"></canvas></div>
+      </div>
+      <p class="hint">Relative numerical error: how well the calculation conserves energy and angular momentum. It is not a comparison with the real sky; Accuracy makes that comparison.</p>
+      <p class="hint" id="chart-time"></p>
+      <div class="exports">
+        <button class="btn secondary icon" id="btn-export-csv" title="Positions, speeds and orbital elements over time, for a spreadsheet">CSV</button>
+        <button class="btn secondary icon" id="btn-export-json" title="The same data with units, sources and notes, for programs">JSON</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════ BUILD ══════════════ -->
+  <section class="space" id="editor-panel" aria-label="Build a system">
+    <input id="editor-name" type="text" maxlength="80" value="My system" aria-label="Name of the system">
+    <div class="ed-tabs" role="group" aria-label="Bodies of the system">
+      <div id="editor-tabs"></div>
+      <button class="ed-tab secondary icon" id="editor-add">Add</button>
+    </div>
+    <div id="editor-bodies"></div>
+    <div class="ed-foot">
+      <p id="editor-preview-note"></p>
+      <div id="editor-error" role="alert"></div>
+      <div class="row">
+        <button class="btn primary" id="editor-start">Start simulation</button>
+        <button class="btn secondary" id="editor-reset">Restore the example</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════ ASK ══════════════ -->
+  <img id="figure-img" alt="Plot for the latest answer. Click to open it in Analyse">
+  <section class="space" id="ask" aria-label="Assistant">
+    <div id="chat-msgs" role="log" aria-label="Conversation">
+      <div class="welcome">
+        <h2>Assistant</h2>
+        <div class="wc-exs"></div>
+      </div>
+    </div>
+    <div class="chat-form">
+      <textarea id="chat-in" placeholder="Ask about orbits or planets"
+        rows="1" maxlength="2000" aria-label="Question for the assistant"></textarea>
+      <button class="btn primary" id="send" title="Send the question">Ask</button>
+    </div>
+    <div class="api-row">
+      <div class="api-dot wait" id="api-dot"></div>
+      <span id="api-lbl">Checking connection…</span>
+    </div>
+  </section>
+
+  <!-- ══════════════ VIEW TOOLS AND TIMELINE: last, as on the screen ══════════════ -->
   <div id="tools">
     <div class="segmented" role="group" aria-label="Point of view">
-      <button class="btn" id="btn-space" aria-pressed="true" title="Seen at an angle. Drag to turn it, scroll to zoom">In space</button>
-      <button class="btn" id="btn-2d" aria-pressed="false" title="Seen from ecliptic north">From above</button>
+      <button class="btn ghost" id="btn-space" aria-pressed="true" title="Seen at an angle. Drag to turn it, scroll to zoom">In space</button>
+      <button class="btn ghost" id="btn-2d" aria-pressed="false" title="Seen from ecliptic north">From above</button>
     </div>
-    <button class="btn icon" id="btn-display" aria-expanded="false" aria-controls="display-menu">View</button>
-    <button class="btn icon" id="btn-capture" aria-expanded="false" aria-controls="capture-menu">Capture</button>
+    <button class="btn secondary icon" id="btn-display" aria-expanded="false" aria-controls="display-menu">View</button>
+    <button class="btn secondary icon" id="btn-capture" aria-expanded="false" aria-controls="capture-menu">Capture</button>
     <div class="popover" id="display-menu" hidden>
-      <button class="btn switch" id="btn-orbits" title="The orbit each body would follow around the main mass alone, updated all the time">Orbits</button>
-      <button class="btn switch" id="btn-trail">Trails</button>
-      <button class="btn switch" id="btn-lbl">Names</button>
-      <button class="btn switch" id="btn-grid" title="Distances from the centre and, for real planets, ecliptic longitude">Distance rings</button>
-      <button class="btn switch" id="btn-glow">Glow</button>
-      <button class="btn switch" id="btn-speed-colors" aria-pressed="false" title="Colour the trails by speed, from blue (slow) to red (fast)">Colour trails by speed</button>
-      <button class="btn switch" id="btn-3d" aria-pressed="false" title="Drawn by the graphics card with Three.js, which is downloaded on first use">WebGL 3D view</button>
+      <button class="btn ghost switch" id="btn-orbits" title="The orbit each body would follow around the main mass alone, updated all the time">Orbits</button>
+      <button class="btn ghost switch" id="btn-trail">Trails</button>
+      <button class="btn ghost switch" id="btn-lbl">Names</button>
+      <button class="btn ghost switch" id="btn-grid" title="Distances from the centre and, for real planets, ecliptic longitude">Distance rings</button>
+      <button class="btn ghost switch" id="btn-glow">Glow</button>
+      <button class="btn ghost switch" id="btn-speed-colors" aria-pressed="false" title="Colour the trails by speed, from blue (slow) to red (fast)">Colour trails by speed</button>
+      <button class="btn ghost switch" id="btn-3d" aria-pressed="false" title="Drawn by the graphics card with Three.js, which is downloaded on first use">WebGL 3D view</button>
       <label class="slider">Trail length
         <input type="range" id="trl-sl" aria-label="Trail length" min="1" max="10" value="6">
         <span class="sl-val" id="trl-v">Medium</span>
@@ -808,7 +918,7 @@
         <input type="range" id="spd-menu" aria-label="Simulation speed" min="1" max="16" value="1">
         <span class="sl-val" id="spd-menu-v">1×</span>
       </label>
-      <button class="btn" id="btn-scale" title="Switch between true distances and a log scale that keeps inner orbits visible">Scale: auto</button>
+      <button class="btn secondary" id="btn-scale" title="Switch between true distances and a log scale that keeps inner orbits visible">Scale: auto</button>
       <p class="hint" id="hud-scale"></p>
       <div class="shortcuts" aria-label="Keyboard shortcuts">
         <kbd>Space</kbd><span>Pause</span><kbd>R</kbd><span>Reset</span>
@@ -819,26 +929,22 @@
       <p id="engine-line"><span id="hud-engine">REBOUND</span> <span id="hud-int"></span>, <span id="hs-fps">—</span> frames a second</p>
     </div>
     <div class="popover" id="capture-menu" hidden>
-      <button class="btn icon" id="btn-screenshot" title="Save the view as PNG">Screenshot</button>
-      <button class="btn icon" id="btn-record" title="Record the simulation as WebM video">Record</button>
+      <button class="btn secondary icon" id="btn-screenshot" title="Save the view as PNG">Screenshot</button>
+      <button class="btn secondary icon" id="btn-record" title="Record the simulation as WebM video">Record</button>
     </div>
   </div>
 
-  <span id="body-list-unit" class="sr-only"></span>
-  <div id="body-list" role="group" aria-label="Bodies"></div>
-
-  <!-- ══════════════ TIMELINE ══════════════ -->
   <div id="playback" role="group" aria-label="Playback">
-    <button class="btn go icon icon-only" id="btn-pause">Play</button>
-    <button class="btn icon icon-only" id="btn-reset" title="Back to the start">Reset</button>
-    <button id="btn-date" class="icon" aria-expanded="false" aria-controls="date-bar" title="Planet positions for any date from 1600 to 2500"><span id="hud-date">Date</span><span class="elapsed"><b id="hs-t">0.000</b> <span id="hs-tl">Time</span></span></button>
+    <button class="btn primary icon icon-only" id="btn-pause">Play</button>
+    <button class="btn ghost icon icon-only" id="btn-reset" title="Back to the start">Reset</button>
+    <button id="btn-date" class="ghost icon" aria-expanded="false" aria-controls="date-bar" title="Planet positions for any date from 1600 to 2500"><span id="hud-date">Date</span><span class="elapsed"><b id="hs-t">0.000</b> <span id="hs-tl">Time</span></span></button>
     <div id="track" role="slider" tabindex="0" aria-label="Moment on show" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
       <div id="track-ticks"></div>
       <div id="track-done"></div>
       <div id="track-knob"></div>
       <div id="track-hint" hidden></div>
     </div>
-    <button class="btn" id="btn-live" title="Return to the running simulation" hidden>Back to live</button>
+    <button class="btn secondary" id="btn-live" title="Return to the running simulation" hidden>Back to live</button>
     <label class="slider">Speed
       <input type="range" id="spd-sl" aria-label="Simulation speed" min="1" max="16" value="1">
       <span class="sl-val" id="spd-v">1×</span>
@@ -848,10 +954,10 @@
   <!-- Positions for a date -->
   <div class="popover" id="date-bar" role="group" aria-label="Positions for a date" style="z-index:21" hidden>
     <div class="date-row">
-      <button class="btn icon icon-only" id="cal-prev" title="Month before" aria-label="Month before"></button>
+      <button class="btn secondary icon icon-only" id="cal-prev" title="Month before" aria-label="Month before"></button>
       <select class="field" id="cal-month" aria-label="Month"></select>
       <input class="field" type="number" id="cal-year" min="1600" max="2500" aria-label="Year">
-      <button class="btn icon icon-only" id="cal-next" title="Month after" aria-label="Month after"></button>
+      <button class="btn secondary icon icon-only" id="cal-next" title="Month after" aria-label="Month after"></button>
     </div>
     <div id="cal-days" role="group" aria-label="Days"></div>
     <div class="date-row">
@@ -870,114 +976,26 @@
     </div>
     <label class="check"><input type="checkbox" id="date-paused" checked> Stay on this date</label>
     <div class="date-row">
-      <button class="btn go" id="date-show">Show positions</button>
-      <button class="btn" id="date-now">Now</button>
-      <button class="btn" id="date-close">Close</button>
+      <button class="btn primary" id="date-show">Show positions</button>
+      <button class="btn secondary" id="date-now">Now</button>
+      <button class="btn secondary" id="date-close">Close</button>
     </div>
     <div class="date-row">
-      <button class="btn icon icon-only" id="date-prev" title="Go back by one step" aria-label="Go back by one step"></button>
+      <button class="btn secondary icon icon-only" id="date-prev" title="Go back by one step" aria-label="Go back by one step"></button>
       <select class="field" id="date-step" aria-label="Step of the arrows">
         <option value="1 day">Step: 1 day</option>
         <option value="1 month" selected>Step: 1 month</option>
         <option value="1 year">Step: 1 year</option>
         <option value="10 year">Step: 10 years</option>
       </select>
-      <button class="btn icon icon-only" id="date-next" title="Go forward by one step" aria-label="Go forward by one step"></button>
-      <button class="btn" id="btn-nasa" title="Run the planets from today&#39;s real positions, from NASA JPL Horizons">NASA data</button>
+      <button class="btn secondary icon icon-only" id="date-next" title="Go forward by one step" aria-label="Go forward by one step"></button>
+    </div>
+    <div class="date-row">
+      <button class="btn secondary" id="btn-nasa" title="Run the planets from today&#39;s real positions, from NASA JPL Horizons">NASA data</button>
     </div>
   </div>
-
-  <!-- ══════════════ ANALYSE ══════════════ -->
-  <section class="space" id="analyse" aria-label="Analyse">
-    <div class="analyse-main">
-      <h2 id="analyse-title">Orbits over time</h2>
-      <p id="chart-element-note"></p>
-      <div class="chart-controls">
-        <div class="segmented" role="group" aria-label="Results">
-          <button class="btn" id="btn-overtime" aria-pressed="true" title="Orbits over time (E)">Charts</button>
-          <button class="btn" id="btn-elems" title="Current orbital elements of every body">Table</button>
-          <button class="btn" id="btn-accuracy" title="Numerical error and comparison with reference data">Accuracy</button>
-          <button class="btn" id="btn-plot" aria-pressed="false" title="The last plot from the assistant">Orbit plot</button>
-        </div>
-        <div class="chart-options">
-          <div class="segmented" id="chart-quantity" role="group" aria-label="Orbital element to show"></div>
-          <button class="btn" id="btn-compare" aria-pressed="false">Compare all</button>
-          <button class="btn" id="btn-change" aria-pressed="false" title="Show the change since the start in percent">Change in %</button>
-        </div>
-      </div>
-      <div id="dock">
-        <div class="dock-body" id="dock-overtime">
-          <p id="charts-empty">Start a simulation to see how its orbits and its numerical error develop.</p>
-          <div id="chart-element-box" hidden>
-            <div class="chart-legend" id="chart-element-legend"></div>
-            <div class="chart-canvas-box"><canvas id="chart-element" role="img" aria-label="Orbital element over time"></canvas></div>
-          </div>
-          <div id="tiles" role="group" aria-label="Every body, each on its own scale"></div>
-        </div>
-        <div class="dock-body" id="dock-accuracy" hidden></div>
-        <div class="dock-body" id="dock-elements" hidden></div>
-      </div>
-      <div id="plot-wrap">
-        <p id="plot-empty">Ask for a plot, for example “plot the orbit of Mars”, and it appears here.</p>
-        <img id="plot-img" alt="Orbital plot">
-      </div>
-    </div>
-    <div class="analyse-side">
-      <h3>How far you can trust it</h3>
-      <div id="chart-error-box" hidden>
-        <div class="chart-legend" id="chart-error-legend"></div>
-        <div class="chart-canvas-box"><canvas id="chart-error" role="img" aria-label="Energy and angular momentum error over time"></canvas></div>
-      </div>
-      <p class="hint">Relative numerical error: how well the calculation conserves energy and angular momentum. It is not a comparison with the real sky; Accuracy makes that comparison.</p>
-      <p class="hint" id="chart-time"></p>
-      <div class="exports">
-        <button class="btn icon" id="btn-export-csv" title="Positions, speeds and orbital elements over time, for a spreadsheet">CSV</button>
-        <button class="btn icon" id="btn-export-json" title="The same data with units, sources and notes, for programs">JSON</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- ══════════════ BUILD ══════════════ -->
-  <section class="space" id="editor-panel" aria-label="Build a system">
-    <input id="editor-name" type="text" maxlength="80" value="My system" aria-label="Name of the system">
-    <div class="ed-tabs" role="group" aria-label="Bodies of the system">
-      <div id="editor-tabs"></div>
-      <button class="ed-tab icon" id="editor-add">Add</button>
-    </div>
-    <div id="editor-bodies"></div>
-    <div class="ed-foot">
-      <p id="editor-preview-note"></p>
-      <div id="editor-error" role="alert"></div>
-      <div class="row">
-        <button class="btn go" id="editor-start">Start simulation</button>
-        <button class="btn" id="editor-reset">Restore the example</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- ══════════════ ASK ══════════════ -->
-  <img id="figure-img" alt="Plot for the latest answer. Click to open it in Analyse">
-  <section class="space" id="ask" aria-label="Assistant">
-    <div id="chat-msgs" role="log" aria-label="Conversation">
-      <div class="welcome">
-        <h2>Ask about orbits, planets and gravity</h2>
-        <p>Answers come from calculations, a library on this computer and, when Ollama is running, a local language model.</p>
-        <div class="wc-exs"></div>
-      </div>
-    </div>
-    <div class="chat-form">
-      <textarea id="chat-in" placeholder="Ask a question"
-        rows="1" maxlength="2000" aria-label="Question for the assistant"></textarea>
-      <button class="btn go" id="send" title="Send" aria-label="Send question">Ask</button>
-    </div>
-    <div class="api-row">
-      <div class="api-dot wait" id="api-dot"></div>
-      <span id="api-lbl">Checking connection…</span>
-    </div>
-  </section>
-
+  </main>
   <span id="hs-sc" hidden>—</span>
-  <datalist id="sim-suggestions"></datalist>
 
   <script>
     'use strict';
@@ -1012,6 +1030,7 @@
     var sharpest = 2;                          // highest viewDpr; lowered on computers that cannot keep up
     var starLayer = document.createElement('canvas');
     function isNarrow() { return viewW <= 760; }
+    function isShort() { return isNarrow() && viewH <= 740; }      // no room for the portrait beside system and facts
 
     function resizeCanvas() {
       var w = document.getElementById('canvas-wrap');
@@ -1135,10 +1154,10 @@
           : { x: rail + panel + (w - panel) / 2, y: viewH / 2, reach: Math.min((w - panel) * 0.44, viewH * 0.55), pitch: 0.72, depth: 0.2 };
       }
       if (!look.tilted) {
-        return narrow ? { x: viewW / 2, y: viewH * 0.38, reach: viewW * 0.42, pitch: Math.PI / 2, depth: 0 }
+        return narrow ? { x: viewW / 2, y: viewH * (isShort() ? 0.285 : 0.34), reach: viewW * (isShort() ? 0.23 : 0.42), pitch: Math.PI / 2, depth: 0 }
           : { x: rail + w * 0.36, y: viewH * 0.44, reach: Math.min(w * 0.34, viewH * 0.36), pitch: Math.PI / 2, depth: 0 };
       }
-      return narrow ? { x: viewW / 2, y: viewH * 0.36, reach: viewW * 0.46, pitch: look.pitch, depth: 0.3 }
+      return narrow ? { x: viewW / 2, y: viewH * (isShort() ? 0.285 : 0.31), reach: viewW * (isShort() ? 0.4 : 0.46), pitch: look.pitch, depth: 0.3 }
         : { x: rail + w * 0.337, y: viewH * 0.44, reach: Math.min(w * 0.325, viewH * 0.64), pitch: look.pitch, depth: 0.3 };
     }
 
@@ -1168,10 +1187,7 @@
     function setLoading(on) {
       loading = on;
       if (on) setChecking(false);
-      var go = document.getElementById('sim-go');
-      go.textContent = on ? '✕' : '▶';
-      go.title = on ? 'Cancel' : 'Start simulation';
-      go.setAttribute('aria-label', go.title);
+      showCommandKind();
       var nasa = document.getElementById('btn-nasa');
       nasa.disabled = on;
       nasa.textContent = on ? 'Loading…' : 'NASA data';
@@ -1181,7 +1197,7 @@
       simState.playing = on;
       var btn = document.getElementById('btn-pause');
       btn.textContent = on ? 'Pause' : 'Play';
-      btn.className = on ? 'btn go icon icon-only on' : 'btn go icon icon-only';
+      btn.className = on ? 'btn primary icon icon-only on' : 'btn primary icon icon-only';
       if (on && moment) showMoment(null);
     }
 
@@ -1642,7 +1658,7 @@
       if (simState.showOrbits) drawOrbitLines(bodies);
       if (simState.showTrails && !moment) drawTrails();
       var chosen = bodies.map(function (b) { return b.name; }).indexOf(selectedBody);
-      if (explore && chosen >= 0) drawPortrait(bodies[chosen], places[chosen]);
+      if (explore && chosen >= 0 && !isShort()) drawPortrait(bodies[chosen], places[chosen]);
       // The far side first
       bodies.map(function (b, i) { return i; }).sort(function (i, k) { return places[k].away - places[i].away || isBright(bodies[k]) - isBright(bodies[i]); })
         .forEach(function (i) { drawBody(bodies[i], places[i], places[i].r, light, simple || places[i].r < 3); });
@@ -1724,8 +1740,9 @@
       }
       runCommand();
     });
-    simInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') runCommand(); });
-    simInput.addEventListener('input', showCommandKind);
+    simInput.addEventListener('keydown', suggestionKey);
+    simInput.addEventListener('input', function () { showCommandKind(); showSuggestions(simInput.value.trim() ? simInput.value : null); });
+    simInput.addEventListener('blur', function () { showSuggestions(null); });
 
     // The bar takes systems to simulate and questions. Words that ask, or a question mark, make it a question
     function isQuestion(text) {
@@ -1733,9 +1750,48 @@
       if (/^(simulate|run|show|start)\b/i.test(text)) return false;
       return /\?$/.test(text) || /^(what|why|how|who|when|where|which|whose|is|are|was|were|does|do|did|can|could|will|would|should|explain|tell|plot|define|calculate|compute|ask)\b/i.test(text);
     }
-    function showCommandKind() { document.getElementById('sim-go').dataset.kind = isQuestion(simInput.value) ? 'ask' : 'simulate'; }
+    // Written only when it changes, so typing does not redraw the button
+    function showCommandKind() {
+      var go = document.getElementById('sim-go'), text = loading ? 'Cancel' : isQuestion(simInput.value) ? 'Ask' : 'Simulate';
+      if (go.textContent !== text) go.textContent = text;
+    }
+
+    // Example systems below the bar. The rows are made once and then only hidden or shown.
+    // The focus stays in the field; the arrow keys mark a row through aria-activedescendant
+    var suggestions = [], suggestionAt = -1;
+    function showSuggestions(text) {
+      var list = document.getElementById('sim-suggestions'), shown = 0, wanted = text === null ? null : text.trim().toLowerCase();
+      suggestions.forEach(function (s) {
+        s.shown = wanted !== null && s.prompt !== wanted && (s.prompt + ' ' + s.label.toLowerCase()).indexOf(wanted) >= 0;
+        s.row.hidden = !s.shown; shown += s.shown;
+      });
+      list.hidden = !shown;
+      simInput.setAttribute('aria-expanded', !!shown);
+      markSuggestion(-1);
+    }
+    function markSuggestion(at) {
+      suggestionAt = at;
+      suggestions.forEach(function (s, i) { s.row.setAttribute('aria-selected', i === at); });
+      simInput.setAttribute('aria-activedescendant', at < 0 ? '' : suggestions[at].row.id);
+    }
+    function takeSuggestion(at) {
+      simInput.value = suggestions[at].prompt;
+      showSuggestions(null); showCommandKind();
+    }
+    function suggestionKey(e) {
+      var open = !document.getElementById('sim-suggestions').hidden, step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (step) {
+        e.preventDefault();                                 // the caret stays where it is
+        if (!open) { showSuggestions(simInput.value); if (document.getElementById('sim-suggestions').hidden) showSuggestions(''); }
+        var rows = suggestions.map(function (s, i) { return i; }).filter(function (i) { return suggestions[i].shown; });
+        var place = rows.indexOf(suggestionAt);
+        markSuggestion(rows[place < 0 ? (step > 0 ? 0 : rows.length - 1) : (place + step + rows.length) % rows.length]);
+      } else if (e.key === 'Escape' && open) showSuggestions(null);
+      else if (e.key === 'Enter') { if (open && suggestionAt >= 0) takeSuggestion(suggestionAt); else runCommand(); }
+    }
     function runCommand() {
       var text = simInput.value.trim();
+      showSuggestions(null);
       if (!text) { simInput.focus(); return; }
       if (!isQuestion(text)) { startSim(text); return; }
       setView('ask');
@@ -1913,7 +1969,7 @@
 
     // ── CHAT ─────────────────────────────────────────────────────
     function fillChat(t) { document.getElementById('chat-in').value = t; document.getElementById('chat-in').focus(); }
-    function fillSim(t) { document.getElementById('sim-input').value = t; startSim(t); }
+    function fillSim(t) { simInput.value = t; startSim(t); }
 
     // Core orbital-dynamics prompts — resolved by pattern-matching, no LLM
     // needed, so these always work even without Ollama running.
@@ -1926,14 +1982,21 @@
       { label: 'Earth-Moon system', prompt: 'earth moon' },
     ];
     (function renderOrbitalExamples() {
-      var wrap = document.querySelector('.examples'), names = document.getElementById('sim-suggestions');
-      ORBITAL_EXAMPLES.forEach(function (ex) {
-        var el = document.createElement('button'), option = document.createElement('option');
-        el.type = 'button'; el.className = 'btn';
-        el.textContent = ex.label;
-        el.title = option.value = ex.prompt;
+      var wrap = document.querySelector('.examples'), list = document.getElementById('sim-suggestions');
+      ORBITAL_EXAMPLES.forEach(function (ex, i) {
+        var el = document.createElement('button'), row = document.createElement('li');
+        el.type = 'button'; el.className = 'btn secondary';
+        el.textContent = row.textContent = ex.label;
+        el.title = ex.prompt;
         el.addEventListener('click', function () { fillSim(ex.prompt); });
-        wrap.appendChild(el); names.appendChild(option);
+        wrap.appendChild(el);
+        row.id = 'sim-suggestion-' + i; row.hidden = true;
+        row.setAttribute('role', 'option'); row.setAttribute('aria-selected', false);
+        row.addEventListener('pointerdown', function (e) { e.preventDefault(); });   // keeps the focus in the field
+        row.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        row.addEventListener('click', function () { takeSuggestion(i); });
+        list.appendChild(row);
+        suggestions.push({ label: ex.label, prompt: ex.prompt, row: row, shown: false });
       });
     })();
 
@@ -1943,7 +2006,7 @@
       var wrap = document.querySelector('.wc-exs');
       EXAMPLE_QUESTIONS.forEach(function (text) {
         var el = document.createElement('button');
-        el.type = 'button'; el.className = 'btn'; el.textContent = text;
+        el.type = 'button'; el.className = 'btn secondary'; el.textContent = text;
         el.addEventListener('click', function () { fillChat(text); sendMsg(); });
         wrap.appendChild(el);
       });
@@ -2099,7 +2162,7 @@
         // ── REPLAY BUTTON ─────────────────────────────────────────
         if (simPrompt) {
           var rb = document.createElement('button');
-          rb.className = 'btn-replay';
+          rb.className = 'btn secondary btn-replay';
           var label = simPrompt.length > 36 ? simPrompt.slice(0, 36) + '…' : simPrompt;
           rb.textContent = 'Replay: ' + label;
           (function (sp) { rb.addEventListener('click', function () { startSim(sp); addMsg('sys', 'Replaying: ' + sp, null); }); })(simPrompt);
@@ -2139,7 +2202,7 @@
           if (data.plot) keepPlot('data:image/png;base64,' + data.plot);
           showFigure(data);
           if (data.sim_prompt) {
-            document.getElementById('sim-input').value = data.sim_prompt;
+            simInput.value = data.sim_prompt; showCommandKind();
             addMsg('sys', 'Starting the simulation…', null);
             setTimeout(function () { startSim(data.sim_prompt); }, 500);
           }
@@ -2426,7 +2489,7 @@
         while (box.children.length) box.removeChild(box.children[0]);
         names.forEach(function (name) {
           var tile = document.createElement('button'), head = document.createElement('span'), icon = document.createElement('canvas'), value = document.createElement('b'), line = document.createElement('canvas');
-          tile.type = 'button'; tile.className = 'tile';
+          tile.type = 'button'; tile.className = 'tile ghost';
           paintIcon(icon, Object.assign({ name: name }, bodyLooks[name]), 20); icon.style.width = icon.style.height = '';
           head.appendChild(icon); head.appendChild(document.createTextNode(name));
           [head, value, line].forEach(function (part) { tile.appendChild(part); });
@@ -3039,7 +3102,7 @@
       });
       CHART_KEYS.forEach(function (row) {
         var button = document.createElement('button');
-        button.type = 'button'; button.className = 'btn'; button.textContent = row[1];
+        button.type = 'button'; button.className = 'btn ghost'; button.textContent = row[1];
         button.addEventListener('click', function () { chartChoice.key = row[0]; drawCharts(); });
         document.getElementById('chart-quantity').appendChild(button);
       });
@@ -3119,7 +3182,7 @@
         var cell = document.createElement(d ? 'button' : 'span');
         if (d) {
           var date = calendar.year + '-' + pad2(calendar.month + 1) + '-' + pad2(d);
-          cell.type = 'button'; cell.className = 'cal-day'; cell.textContent = d;
+          cell.type = 'button'; cell.className = 'cal-day ghost'; cell.textContent = d;
           cell.setAttribute('aria-pressed', date === field.value);
           cell.setAttribute('aria-label', d + ' ' + MONTHS[calendar.month] + ' ' + calendar.year);
           cell.addEventListener('click', function () {
@@ -3320,8 +3383,8 @@
         if (body.around !== '') EDITOR_ORBIT.forEach(function (f) { measure(body, f[0], f[1], grid); });
         if (editorBodies.length > 1) {
           var remove = document.createElement('button');
-          remove.type = 'button'; remove.className = 'btn'; remove.textContent = 'Remove this body';
-          remove.setAttribute('aria-label', 'Remove ' + body.name);
+          remove.type = 'button'; remove.className = 'btn secondary'; remove.textContent = 'Remove this body';
+          remove.setAttribute('aria-label', 'Remove this body: ' + body.name);
           remove.addEventListener('click', function () {
             editorBodies = editorBodies.filter(function (b) { return b !== body; });
             editorBodies.forEach(function (b, k) {
@@ -3348,7 +3411,7 @@
       while (box.children.length) box.removeChild(box.children[0]);
       editorBodies.forEach(function (body, i) {
         var tab = document.createElement('button'), icon = document.createElement('canvas'), name = document.createElement('span');
-        tab.type = 'button'; tab.className = 'ed-tab'; tab.setAttribute('aria-pressed', body.id === editorChoice);
+        tab.type = 'button'; tab.className = 'ed-tab secondary'; tab.setAttribute('aria-pressed', body.id === editorChoice);
         name.textContent = body.name || 'unnamed'; paintIcon(icon, editorLook(body, i), 42);
         tab.appendChild(icon); tab.appendChild(name);
         tab.addEventListener('click', function () { chooseEditorBody(body.name.trim(), body.id); });
@@ -3613,7 +3676,7 @@
         while (list.children.length) list.removeChild(list.children[0]);
         bodies.forEach(function (b) {
           var row = document.createElement('button'), dot = document.createElement(bodies.length > MAX_NAMED ? 'i' : 'canvas'), name = document.createElement('span'), value = document.createElement('b');
-          row.type = 'button'; row.className = 'body-row'; name.textContent = b.name;
+          row.type = 'button'; row.className = 'body-row ghost'; name.textContent = b.name;
           if (bodies.length > MAX_NAMED) { dot.className = 'swatch'; dot.style.background = bodyColor(b); } else paintIcon(dot, b, 36);
           value.dataset.unit = solar ? ' AU' : '';
           row.appendChild(dot); row.appendChild(name); row.appendChild(value);
@@ -3994,8 +4057,8 @@
     function placePortrait(b) {
       var narrow = isNarrow(), ringed = b.name === 'Saturn', base = narrow ? 118 : viewW <= 1240 ? Math.min(210, viewH * 0.3) : Math.min(viewH * 0.37, viewW * 0.235);
       portrait.R = base * (ringed ? 0.62 : b.type === 'blackhole' ? 0.42 : 1);
-      portrait.x = narrow ? viewW - 52 : viewW - (viewW <= 1240 ? 70 : 150);
-      portrait.y = narrow ? viewH - 330 : viewH * 0.335;
+      portrait.x = narrow ? viewW - 34 : viewW - (viewW <= 1240 ? 70 : 150);
+      portrait.y = narrow ? viewH - 374 : viewH * 0.335;
       if (currentView === 'ask') { portrait.R = stage.reach * 0.44; portrait.x = stage.x; portrait.y = stage.y; }
     }
 

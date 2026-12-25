@@ -96,7 +96,7 @@ def test_controls_do_nothing_after_cancel(tmp_path, button):
 def test_controls_recover_when_the_server_has_no_simulation(tmp_path, reply):
     first = "page.start('unknown');" if "error" in reply else "page.$('btn-accuracy').fire('click');"
     state = play(RUNNING + first + f"page.ws().reply({reply});", tmp_path)
-    assert "Play" in state["pause"] and not state["accuracyDisabled"] and state["go"] == "▶"
+    assert "Play" in state["pause"] and not state["accuracyDisabled"] and state["go"] == "Simulate"
     assert state["scenario"] == "—"
 
 
@@ -107,7 +107,7 @@ def test_a_scenario_that_arrives_after_cancel_is_cleared(tmp_path):
 
 def test_cancel_does_not_disturb_the_next_start(tmp_path):
     state = play(CANCELLED + "page.start('next'); page.ws().reply({type: 'status', message: 'Stopped'});", tmp_path)
-    assert state["go"] == "✕"
+    assert state["go"] == "Cancel"
     assert "Pause" in play(CANCELLED + "page.start('next'); page.run('Next');", tmp_path)["pause"]
 
 
@@ -507,3 +507,91 @@ def test_the_editor_shows_one_body_at_a_time_and_starts_all(tmp_path):
     got = play("""page.js("chooseEditorBody('Tilted giant')"); var hidden = page.$('editor-bodies').children.map(c => c.hidden);
         page.$('editor-start').fire('click'); page.ws().open(); page.result = [hidden, page.message().custom_bodies.length]""", tmp_path)["result"]
     assert got == [[True, True, False], 3]
+
+
+# ── Usability audit, December 2026 ──
+
+def page_source():
+    return (ROOT / "index_rebound.html").read_text(encoding="utf-8")
+
+
+def css(selector):
+    """The declarations of the first rule for `selector`."""
+    return re.search(r"(?m)^\s*" + re.escape(selector) + r" \{([^}]*)\}", page_source()).group(1)
+
+
+def test_the_search_bar_keeps_its_place_and_its_button_keeps_its_width():
+    # In the earlier layout the bar sat in a row with the energy error and moved with every new number
+    assert "position: absolute" in css(".sim-bar") and re.search(r"width: \d+px", css("#sim-go"))
+    assert "position: absolute" in css("#sim-suggestions")
+    assert "<datalist" not in page_source()
+
+
+SUGGEST = """var input = page.$('sim-input'), list = page.$('sim-suggestions'), rows = list.children.slice();
+    var type = text => { input.value = text; input.fire('input'); }, key = k => input.fire('keydown', {key: k}), shown = () => list.children.filter(r => !r.hidden).map(r => r.textContent);
+    page.$('sim-suggestions').hidden = true; """
+
+
+def test_typing_never_remakes_the_suggestions_or_touches_the_text(tmp_path):
+    got = play(SUGGEST + """var writes = 0, value = ''; Object.defineProperty(input, 'value', {get: () => value, set: v => { writes++; value = v; }});
+        var seen = ['s', 'sy', 'sys', 'sy', 's', '', 'zzz'].map(t => { type(t); return [shown().length, list.hidden]; });
+        page.result = [seen, writes, rows.every((r, i) => r === list.children[i]), list.children.length, page.sent()]""", tmp_path)["result"]
+    assert got[0][2] == [3, False] and got[0][5] == [0, True] and got[0][6] == [0, True]
+    assert got[1:] == [7, True, 6, []]              # only the seven values set by the test itself
+
+
+def test_a_suggestion_is_taken_with_the_keyboard_and_starts_with_a_second_enter(tmp_path):
+    got = play(SUGGEST + """type('sys'); key('ArrowDown'); key('ArrowDown'); var marked = input.getAttribute('aria-activedescendant');
+        var selected = rows.filter(r => r.getAttribute('aria-selected') === true).map(r => r.id); key('Enter');
+        var taken = [input.value, list.hidden, input.getAttribute('aria-expanded'), page.sent().length]; key('Enter'); page.ws().open();
+        page.result = [marked, selected, taken, page.message().prompt]""", tmp_path)["result"]
+    assert got == ["sim-suggestion-4", ["sim-suggestion-4"], ["binary star system", True, False, 0], "binary star system"]
+
+
+def test_enter_without_a_marked_suggestion_runs_the_text_as_typed(tmp_path):
+    got = play(SUGGEST + "type('solar'); key('Enter'); page.ws().open(); page.result = [page.message().prompt, list.hidden]", tmp_path)["result"]
+    assert got == ["solar", True]
+
+
+def test_escape_closes_the_suggestions_and_the_arrow_opens_them(tmp_path):
+    got = play(SUGGEST + "type('sys'); key('Escape'); var closed = list.hidden; type(''); key('ArrowDown'); page.result = [closed, input.value, shown().length]", tmp_path)["result"]
+    assert got == [True, "", 6]
+
+
+def test_the_button_of_the_bar_says_what_it_will_do(tmp_path):
+    got = play(SUGGEST + """var go = page.$('sim-go'), said = ['solar system', 'what is Saturn'].map(t => { type(t); return go.textContent; });
+        page.start('solar system'); page.result = said.concat(go.textContent)""", tmp_path)["result"]
+    assert got == ["Simulate", "Ask", "Cancel"]
+
+
+def test_every_button_is_primary_secondary_or_ghost():
+    source = page_source()
+    buttons = re.findall(r"<button\b([^>]*)>(.*?)</button>", source, re.S)
+    made = re.findall(r"\b(?:el|rb|row|tab|tile|cell|button|remove|btn)\.className = ([^;]*'(?:btn|tile|cal-day|ed-tab|body-row)[^;]*);", source)
+    assert len(buttons) > 40 and len(made) >= 9
+    for attributes, _ in buttons:
+        kinds = re.search(r'class="([^"]*)"', attributes).group(1).split()
+        assert sum(kind in kinds for kind in ("primary", "secondary", "ghost")) == 1, attributes
+    for names in made:
+        for name in re.findall(r"'([^']*)'", names):
+            assert sum(kind in name.split() for kind in ("primary", "secondary", "ghost")) == 1, name
+
+
+def test_every_button_has_a_name_that_contains_its_visible_text():
+    for attributes, inside in re.findall(r"<button\b([^>]*)>(.*?)</button>", page_source(), re.S):
+        text, label = re.sub(r"<[^>]+>", "", inside).strip(), re.search(r'aria-label="([^"]+)"', attributes)
+        assert text or label, attributes
+        assert not (text and label) or text.lower() in label.group(1).lower(), attributes
+
+
+def test_view_tools_stand_between_the_bodies_and_the_timeline_for_the_keyboard_too():
+    source = page_source()
+    places = [source.index(f'id="{name}"') for name in ("body-list", "tools", "playback")]
+    assert places == sorted(places)
+
+
+def test_one_name_for_the_custom_system_and_no_repeated_instruction():
+    source = page_source()
+    assert "Build your own system" not in source and re.search(r'class="btn primary" id="empty-editor">Create custom system<', source)
+    welcome = re.search(r'<div class="welcome">(.*?)<div class="wc-exs">', source, re.S).group(1)
+    assert "<p" not in welcome and re.search(r'id="chat-in" placeholder="Ask about', source)

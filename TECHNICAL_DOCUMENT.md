@@ -498,10 +498,23 @@ Space fills the window and the controls lie on it. Colour belongs to the bodies,
 |-------|-------|-------|
 | `--bg` | `#04060a` | Page background |
 | `--ink` / `--soft` | `#f6f4ef` / `#b9bcc4` | Text and the main action / secondary text |
-| `--glass` / `--menu` | dark, 72% / 96% opaque | Controls on the view / menus |
+| `--glass` / `--menu` | dark, 72% / 96% opaque | Groups of options on the view / menus |
+| `--button` | grey, 82% opaque | Secondary buttons |
 | `--line` | white at 14% | Dividers and outlines |
 | `--accent` | `#f0b27a` | Colour of the selected body, set by the page |
 | `--gold` / `--red` / `--green` | `#f0c070` / `#ff9382` / `#7fc8a0` | Warning / error / good state |
+
+Every button has one of three classes and shares its shape and text; `.btn` adds the usual size, `.icon-only` hides the
+text from view but not from screen readers:
+
+| Class | Used for |
+|---|---|
+| `primary` | The main action of a group. A chosen option of a group looks the same |
+| `secondary` | Other actions |
+| `ghost` | Options, switches, navigation, rows of data |
+
+`#sim-go` has a fixed width and `.sim-bar` is outside the flow, so nothing can move the search bar. Its suggestions
+follow the ARIA combobox pattern: the rows are made once, and the focus stays in the field (`suggestionKey`).
 
 The typeface is Geologica, with Segoe UI or the system font without internet. Icons are CSS masks (`--i-*`, class
 `icon`), so the text of a button stays plain text. Movements are off when the system asks for reduced motion.
